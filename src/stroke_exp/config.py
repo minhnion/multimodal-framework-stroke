@@ -1,0 +1,107 @@
+"""Paths and hyperparameters of the experiments (phase 2). One place, no hidden defaults."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PROCESSED_DIR = REPO_ROOT / "data" / "processed"
+TEXT_CACHE_DIR = REPO_ROOT / "data" / "text_cache"
+RESULTS_DIR = REPO_ROOT / "results"
+HF_HOME = REPO_ROOT / "data" / "hf_cache"
+# Official Strokeformer code and pre-trained transformer blocks (Cao et al. 2025), used unchanged
+STROKEFORMER_DIR = REPO_ROOT / "third_party" / "Strokeformer"
+STROKEFORMER_CHECKPOINT = STROKEFORMER_DIR / "modelBest" / "selected_layers.pth"
+STROKEFORMER_CHECKPOINT_MD5 = "ab0abdd3a58ba7a0d7cab256e318476c"  # same file as the paper's original code
+os.environ.setdefault("HF_HOME", str(HF_HOME))
+
+SEED = 42
+
+# Text --------------------------------------------------------------------------------------------
+CLINICAL_PLACEHOLDER = "no clinical history"
+RADIOLOGY_PLACEHOLDER = "no radiology report"
+MASK_MARK = "[MASK]"  # de-identification marker written by the data builder
+
+
+@dataclass(frozen=True)
+class Encoder:
+    key: str
+    name: str  # display name used in tables
+    hf_id: str
+    max_len: int
+    global_cls: bool = False  # Longformer: global attention on the first token
+
+
+ENCODERS = {
+    "clinicalbert": Encoder("clinicalbert", "ClinicalBERT", "emilyalsentzer/Bio_ClinicalBERT", 512),
+    "longformer": Encoder("longformer", "ClinicalLongformer", "yikuan8/Clinical-Longformer", 1024, True),
+    "bioclinicalmodernbert": Encoder("bioclinicalmodernbert", "BioClinicalModernBERT",
+                                     "thomas-sounack/BioClinical-ModernBERT-base", 1024),
+    "clinicalmodernbert": Encoder("clinicalmodernbert", "ClinicalModernBERT", "Simonlee711/Clinical_ModernBERT", 1024),
+}
+# Text encoder of every fusion model: the best text-only encoder of Table 3 on validation (rule:
+# SELECTION_TIE below). Set before any fusion model is trained; the report warns if the rule now
+# picks another encoder.
+MAIN_ENCODER = "bioclinicalmodernbert"
+TEXT_VARIANTS = ("both", "clinical", "radiology")  # which streams are kept; the other is the placeholder
+
+
+# Models and training -----------------------------------------------------------------------------
+@dataclass(frozen=True)
+class TabularArch:
+    """FT-Transformer baseline (the Strokeformer architecture is fixed by its official code)."""
+    d_token: int = 192
+    n_blocks: int = 3
+    n_heads: int = 8
+    attention_dropout: float = 0.2
+    ffn_dropout: float = 0.1
+    residual_dropout: float = 0.0
+
+
+@dataclass(frozen=True)
+class FusionArch:
+    d_model: int = 256  # shared bottleneck dimension (paper: d_model)
+    n_heads: int = 4  # cross-attention heads (paper: h)
+    attention_dropout: float = 0.1
+    head_hidden: int = 256
+    head_dropout: float = 0.2
+    mmtrans_layers: int = 2  # MM-Trans baseline: joint transformer depth
+    text_dropout: float = 0.1  # dropout on projected text tokens
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    """Paper section 4.4: AdamW, lr 1e-4, batch 12, linear warmup, <= 10 epochs, best val loss."""
+    lr: float = 1e-4
+    weight_decay: float = 1e-2
+    batch_size: int = 12
+    max_epochs: int = 10
+    patience: int = 3
+    warmup_frac: float = 0.1
+    grad_clip: float = 1.0
+    num_workers: int = 6
+    eval_batch_size: int = 8  # inference only (results do not depend on it); small so MM-Trans fits next to other jobs
+
+
+@dataclass(frozen=True)
+class Settings:
+    tabular: TabularArch = field(default_factory=TabularArch)
+    fusion: FusionArch = field(default_factory=FusionArch)
+    train: TrainConfig = field(default_factory=TrainConfig)
+
+
+SETTINGS = Settings()
+
+# Evaluation --------------------------------------------------------------------------------------
+N_BOOTSTRAP = 2000
+CI_LEVEL = 0.95
+# Late fusion: weight of the tabular member's probability, chosen per fold on validation AUC
+LATE_WEIGHTS = tuple(round(0.05 * i, 2) for i in range(21))
+# Model selection on validation (mean over folds): AUC differences below this are ties, broken by
+# validation AUPRC. Used for the text encoder of the fusion models and for the main fusion method.
+SELECTION_TIE = 0.002
+# eICU external validation (Table 6) is on hold until the MIMIC-IV tables are reviewed; checkpoints
+# are kept so the eICU predictions can be added later without retraining.
+PREDICT_EICU = False

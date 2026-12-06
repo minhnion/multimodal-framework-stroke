@@ -1,0 +1,110 @@
+{
+  "experiment": "rf",
+  "fold": 1,
+  "threshold": 0.4039557350158605,
+  "val": {
+    "auc": 0.8273693646340251,
+    "auprc": 0.42622514401332345,
+    "f1": 0.4524017467248908,
+    "recall": 0.47005444646098005,
+    "precision": 0.43602693602693604,
+    "specificity": 0.9441759706715548,
+    "accuracy": 0.9043040293040293,
+    "brier": 0.06847398089731216,
+    "threshold": 0.4039557350158605,
+    "n": 6552,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.8158629258955958,
+    "auprc": 0.3624135922013902,
+    "f1": 0.38632326820603907,
+    "recall": 0.3958143767060964,
+    "precision": 0.37727666955767564,
+    "specificity": 0.9401566927821303,
+    "accuracy": 0.8944796518286631,
+    "brier": 0.07166277725902559,
+    "threshold": 0.4039557350158605,
+    "n": 13097,
+    "n_pos": 1099
+  },
+  "eicu": {
+    "auc": 0.7870566271569446,
+    "auprc": 0.2632125449562123,
+    "f1": 0.3185561418215888,
+    "recall": 0.3224196446396486,
+    "precision": 0.31478413409999023,
+    "specificity": 0.951831908363477,
+    "accuracy": 0.9114087161668355,
+    "brier": 0.06344557389600494,
+    "threshold": 0.4039557350158605,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "rf",
+    "display": "Random Forest",
+    "modality": "Tabular",
+    "family": "classic",
+    "model": "rf",
+    "encoder": "",
+    "variant": "both",
+    "pretrained": false,
+    "members": []
+  },
+  "params": {
+    "max_features": 0.5,
+    "min_samples_leaf": 5
+  },
+  "grid": [
+    {
+      "params": {
+        "max_features": "sqrt",
+        "min_samples_leaf": 1
+      },
+      "val_auc": 0.8259698701154163,
+      "seconds": 7.3
+    },
+    {
+      "params": {
+        "max_features": "sqrt",
+        "min_samples_leaf": 5
+      },
+      "val_auc": 0.8244512182028948,
+      "seconds": 6.9
+    },
+    {
+      "params": {
+        "max_features": "sqrt",
+        "min_samples_leaf": 20
+      },
+      "val_auc": 0.8226118393455901,
+      "seconds": 6.3
+    },
+    {
+      "params": {
+        "max_features": 0.5,
+        "min_samples_leaf": 1
+      },
+      "val_auc": 0.8206720537502673,
+      "seconds": 12.4
+    },
+    {
+      "params": {
+        "max_features": 0.5,
+        "min_samples_leaf": 5
+      },
+      "val_auc": 0.8273693646340251,
+      "seconds": 11.4
+    },
+    {
+      "params": {
+        "max_features": 0.5,
+        "min_samples_leaf": 20
+      },
+      "val_auc": 0.826449070345505,
+      "seconds": 10.7
+    }
+  ],
+  "seconds": 57.9
+}

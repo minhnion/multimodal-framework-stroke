@@ -1,0 +1,62 @@
+{
+  "experiment": "late_strokeformer_clinicalmodernbert",
+  "fold": 4,
+  "threshold": 0.5125742554664612,
+  "val": {
+    "auc": 0.9252184222627272,
+    "auprc": 0.7412814273523386,
+    "f1": 0.717013888888889,
+    "recall": 0.7522768670309654,
+    "precision": 0.6849087893864013,
+    "specificity": 0.9678945589726259,
+    "accuracy": 0.9495902273078707,
+    "brier": 0.054322139954656935,
+    "threshold": 0.5125742554664612,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9235687340287434,
+    "auprc": 0.7085602792247693,
+    "f1": 0.6994680851063829,
+    "recall": 0.7153218495013599,
+    "precision": 0.6843018213356461,
+    "specificity": 0.9695728496196606,
+    "accuracy": 0.9481095974284403,
+    "brier": 0.05510206160775663,
+    "threshold": 0.5125742554664612,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": {
+    "auc": 0.7996302602372619,
+    "auprc": 0.2652309519183606,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.058876898051691086,
+    "threshold": 0.5125742554664612,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "late_strokeformer_clinicalmodernbert",
+    "display": "Late fusion (Strokeformer + ClinicalModernBERT)",
+    "modality": "Tab + Text",
+    "family": "late",
+    "model": "",
+    "encoder": "",
+    "variant": "both",
+    "pretrained": false,
+    "members": [
+      "strokeformer",
+      "text_clinicalmodernbert"
+    ]
+  },
+  "members": [
+    "strokeformer",
+    "text_clinicalmodernbert"
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "experiment": "concat",
+  "fold": 2,
+  "threshold": 0.7343082427978516,
+  "val": {
+    "auc": 0.9105642355863554,
+    "auprc": 0.6806679285830073,
+    "f1": 0.6547619047619049,
+    "recall": 0.7012750455373407,
+    "precision": 0.6140350877192983,
+    "specificity": 0.9594368085819645,
+    "accuracy": 0.9376822716807368,
+    "brier": 0.06267601125696454,
+    "threshold": 0.7343082427978516,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9228920571793043,
+    "auprc": 0.7037231114591719,
+    "f1": 0.6730849727919633,
+    "recall": 0.730909090909091,
+    "precision": 0.6237393328161366,
+    "specificity": 0.9599669830788279,
+    "accuracy": 0.9409004918653046,
+    "brier": 0.05901055577008816,
+    "threshold": 0.7343082427978516,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": {
+    "auc": 0.707491669344079,
+    "auprc": 0.14257148129833924,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.062420437771313037,
+    "threshold": 0.7343082427978516,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "concat",
+    "display": "Feature concatenation",
+    "modality": "Tab + Text",
+    "family": "fusion_nn",
+    "model": "concat",
+    "encoder": "clinicalmodernbert",
+    "variant": "both",
+    "pretrained": true,
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5408192714105364,
+      "val_loss": 0.45961988474072996,
+      "val_auc": 0.9105642355863554,
+      "seconds": 104.7
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.47308762782192115,
+      "val_loss": 0.6413831169113048,
+      "val_auc": 0.9232353097424568,
+      "seconds": 104.2
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.4559165422333353,
+      "val_loss": 0.4668346332524798,
+      "val_auc": 0.9247982037862399,
+      "seconds": 98.2
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.44645879680476386,
+      "val_loss": 0.558344251667639,
+      "val_auc": 0.9304681598884267,
+      "seconds": 98.5
+    }
+  ],
+  "best_epoch": 1,
+  "best_val_loss": 0.45961988474072996,
+  "n_params": 1284097,
+  "alpha": [
+    5.923845355474831,
+    0.5460927595857153
+  ],
+  "seconds": 467.2
+}

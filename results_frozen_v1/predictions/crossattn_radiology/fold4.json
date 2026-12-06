@@ -1,0 +1,100 @@
+{
+  "experiment": "crossattn_radiology",
+  "fold": 4,
+  "threshold": 0.5070072412490845,
+  "val": {
+    "auc": 0.9196229772895018,
+    "auprc": 0.7740183551373948,
+    "f1": 0.7440982058545798,
+    "recall": 0.7176684881602914,
+    "precision": 0.7725490196078432,
+    "specificity": 0.9803987833727611,
+    "accuracy": 0.9580949435596103,
+    "brier": 0.03865430140466082,
+    "threshold": 0.5070072412490845,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9199011473045214,
+    "auprc": 0.7441937171845212,
+    "f1": 0.714423076923077,
+    "recall": 0.6736174070716229,
+    "precision": 0.7604912998976459,
+    "specificity": 0.9804396890412104,
+    "accuracy": 0.9545384968620848,
+    "brier": 0.04144940718881923,
+    "threshold": 0.5070072412490845,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": {
+    "auc": 0.7443115060051833,
+    "auprc": 0.1929795830690128,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.057104324154992996,
+    "threshold": 0.5070072412490845,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "crossattn_radiology",
+    "display": "Cross-Attention, radiology reports only",
+    "modality": "Tab + Text",
+    "family": "fusion_nn",
+    "model": "crossattn",
+    "encoder": "clinicalmodernbert",
+    "variant": "radiology",
+    "pretrained": true,
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5175328889527094,
+      "val_loss": 0.5813860014894379,
+      "val_auc": 0.915518306965074,
+      "seconds": 107.1
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.49114677058887424,
+      "val_loss": 0.40412047363901793,
+      "val_auc": 0.9196229772895018,
+      "seconds": 111.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.47250584969203224,
+      "val_loss": 0.5323691736772548,
+      "val_auc": 0.9259007898474045,
+      "seconds": 112.5
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.47126218174532664,
+      "val_loss": 0.45193065278253985,
+      "val_auc": 0.9263784779355503,
+      "seconds": 108.9
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.45836204679448406,
+      "val_loss": 0.505146141765253,
+      "val_auc": 0.9297718485359413,
+      "seconds": 115.9
+    }
+  ],
+  "best_epoch": 2,
+  "best_val_loss": 0.40412047363901793,
+  "n_params": 1547777,
+  "alpha": [
+    5.954037912230589,
+    0.5458375984954889
+  ],
+  "seconds": 610.0
+}

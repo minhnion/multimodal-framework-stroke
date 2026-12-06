@@ -1,0 +1,62 @@
+{
+  "experiment": "late_tabnet_clinicalbert",
+  "fold": 0,
+  "threshold": 0.5761096179485321,
+  "val": {
+    "auc": 0.9131570382351376,
+    "auprc": 0.7471162392638383,
+    "f1": 0.7464655984919887,
+    "recall": 0.7186932849364791,
+    "precision": 0.7764705882352941,
+    "specificity": 0.9811227024341779,
+    "accuracy": 0.9591805766312594,
+    "brier": 0.06658162509136219,
+    "threshold": 0.5761096179485321,
+    "n": 6590,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.920419106604244,
+    "auprc": 0.7370117742714533,
+    "f1": 0.7244239631336405,
+    "recall": 0.7138964577656676,
+    "precision": 0.735266604303087,
+    "specificity": 0.9762284754304914,
+    "accuracy": 0.9540212209749347,
+    "brier": 0.06711042623887402,
+    "threshold": 0.5761096179485321,
+    "n": 13006,
+    "n_pos": 1101
+  },
+  "eicu": {
+    "auc": 0.7733313436286021,
+    "auprc": 0.2130907790495569,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.07070695857392259,
+    "threshold": 0.5761096179485321,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "late_tabnet_clinicalbert",
+    "display": "TabNet + ClinicalBERT (late fusion)",
+    "modality": "Tab + Text",
+    "family": "late",
+    "model": "",
+    "encoder": "",
+    "variant": "both",
+    "pretrained": false,
+    "members": [
+      "tabnet",
+      "text_clinicalbert"
+    ]
+  },
+  "members": [
+    "tabnet",
+    "text_clinicalbert"
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "experiment": "crossattn",
+  "fold": 4,
+  "threshold": 0.5591227412223816,
+  "val": {
+    "auc": 0.9410255273805764,
+    "auprc": 0.8065725780210805,
+    "f1": 0.7670182166826462,
+    "recall": 0.7285974499089253,
+    "precision": 0.8097165991902834,
+    "specificity": 0.9841162554917202,
+    "accuracy": 0.9624246172877686,
+    "brier": 0.03525953489102749,
+    "threshold": 0.5591227412223816,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9349511401466094,
+    "auprc": 0.7635062442442225,
+    "f1": 0.7311411992263056,
+    "recall": 0.6854034451495921,
+    "precision": 0.783419689119171,
+    "specificity": 0.9825294658530469,
+    "accuracy": 0.9574468085106383,
+    "brier": 0.03840204757410731,
+    "threshold": 0.5591227412223816,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": {
+    "auc": 0.6423198836881512,
+    "auprc": 0.0967296988209315,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.061341736914135706,
+    "threshold": 0.5591227412223816,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "crossattn",
+    "display": "Cross-Attention Fusion (proposed)",
+    "modality": "Tab + Text",
+    "family": "fusion_nn",
+    "model": "crossattn",
+    "encoder": "clinicalmodernbert",
+    "variant": "both",
+    "pretrained": true,
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5349075068789385,
+      "val_loss": 0.5731847740609549,
+      "val_auc": 0.9348408209094419,
+      "seconds": 223.8
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.4664418135608697,
+      "val_loss": 0.3628336495882727,
+      "val_auc": 0.9410255273805764,
+      "seconds": 241.6
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.4357781234677054,
+      "val_loss": 0.5113965079351944,
+      "val_auc": 0.9390538328621089,
+      "seconds": 221.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.429645368290962,
+      "val_loss": 0.425493258098666,
+      "val_auc": 0.9421452627315264,
+      "seconds": 248.8
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.409153457407306,
+      "val_loss": 0.5266257167894762,
+      "val_auc": 0.9452317679814785,
+      "seconds": 200.2
+    }
+  ],
+  "best_epoch": 2,
+  "best_val_loss": 0.3628336495882727,
+  "n_params": 1547777,
+  "alpha": [
+    5.954037912230589,
+    0.5458375984954889
+  ],
+  "seconds": 1211.2
+}

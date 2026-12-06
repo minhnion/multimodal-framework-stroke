@@ -1,0 +1,107 @@
+{
+  "experiment": "text_longformer",
+  "fold": 3,
+  "threshold": 0.5335808992385864,
+  "val": {
+    "auc": 0.947951622238416,
+    "auprc": 0.8396059567150533,
+    "f1": 0.8046198267564966,
+    "recall": 0.755877034358047,
+    "precision": 0.8600823045267489,
+    "specificity": 0.9887230514096186,
+    "accuracy": 0.9691629955947136,
+    "brier": 0.02833462933954671,
+    "threshold": 0.5335808992385864,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.9423551463234003,
+    "auprc": 0.8136246052230915,
+    "f1": 0.7908309455587392,
+    "recall": 0.7527272727272727,
+    "precision": 0.8329979879275654,
+    "specificity": 0.9860586209792559,
+    "accuracy": 0.9663258245560084,
+    "brier": 0.03086584648604949,
+    "threshold": 0.5335808992385864,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": {
+    "auc": 0.5000068508166173,
+    "auprc": 0.06422453584983075,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.06143464090168414,
+    "threshold": 0.5335808992385864,
+    "n": 155986,
+    "n_pos": 10018
+  },
+  "spec": {
+    "name": "text_longformer",
+    "display": "ClinicalLongformer",
+    "modality": "Text",
+    "family": "text_nn",
+    "model": "textonly",
+    "encoder": "longformer",
+    "variant": "both",
+    "pretrained": false,
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5730284082298176,
+      "val_loss": 0.3951845880522566,
+      "val_auc": 0.9374354868214682,
+      "seconds": 103.9
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.465520744165488,
+      "val_loss": 0.4151585894340705,
+      "val_auc": 0.9418730638549268,
+      "seconds": 102.5
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.44008404585164573,
+      "val_loss": 0.3449460889373926,
+      "val_auc": 0.947951622238416,
+      "seconds": 99.5
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.43175416658648014,
+      "val_loss": 0.5295857102325101,
+      "val_auc": 0.9463796148851883,
+      "seconds": 100.1
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.4253378694729037,
+      "val_loss": 0.3854629484653364,
+      "val_auc": 0.9482530086157518,
+      "seconds": 99.5
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.41870924249285807,
+      "val_loss": 0.3885062389731063,
+      "val_auc": 0.9475110883197034,
+      "seconds": 102.1
+    }
+  ],
+  "best_epoch": 3,
+  "best_val_loss": 0.3449460889373926,
+  "n_params": 592385,
+  "alpha": [
+    5.948181818181818,
+    0.5458868680126815
+  ],
+  "seconds": 747.0
+}

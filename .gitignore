@@ -1,0 +1,47 @@
+# ---- Data (MIMIC-IV / eICU: PhysioNet DUA, never commit) ----
+data/
+*.csv.gz
+*.parquet
+*.feather
+
+# ---- Model weights and patient-level outputs ----
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.pkl
+*.npz
+*.npy
+# per-row attention / SHAP values (patient-level, regenerable)
+results*/analysis/
+# aborted runs
+results*/aborted_*/
+
+# ---- Third-party repo (own git history; clone or add as submodule) ----
+third_party/Strokeformer/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# ---- Logs / experiment trackers ----
+*.log
+logs/
+wandb/
+runs/
+lightning_logs/
+nohup.out
+
+# ---- Editors / OS / tools ----
+.idea/
+.vscode/
+.DS_Store
+.claude/scheduled_tasks.lock
+.claude/settings.local.json
