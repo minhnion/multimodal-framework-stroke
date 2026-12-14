@@ -4,7 +4,29 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import stats
+from scipy.special import expit, logit
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, roc_auc_score
+
+
+EPS = 1e-6
+
+
+def logit_clipped(p) -> np.ndarray:
+    return logit(np.clip(np.asarray(p, dtype=float), EPS, 1 - EPS))
+
+
+class Platt:
+    """p_recal = sigmoid(a + b * logit(p)), fitted by (essentially unpenalised) logistic regression.
+    With b > 0 the map is increasing, so it keeps the ranking (and the AUC) of the scores it is applied to."""
+
+    def fit(self, p, y) -> "Platt":
+        lr = LogisticRegression(C=1e6, max_iter=1000).fit(logit_clipped(p)[:, None], np.asarray(y).astype(int))
+        self.a, self.b = float(lr.intercept_[0]), float(lr.coef_[0, 0])
+        return self
+
+    def __call__(self, p) -> np.ndarray:
+        return expit(self.a + self.b * logit_clipped(p))
 
 
 def best_f1_threshold(y: np.ndarray, p: np.ndarray) -> float:
@@ -94,39 +116,60 @@ def delong_test(y: np.ndarray, p1: np.ndarray, p2: np.ndarray) -> dict:
 
 
 # Bootstrap ---------------------------------------------------------------------------------------
-def _cluster_indices(groups: np.ndarray | None, n: int) -> list[np.ndarray]:
-    if groups is None:
-        return [np.array([i]) for i in range(n)]
-    _, inv = np.unique(groups, return_inverse=True)
-    order = np.argsort(inv, kind="mergesort")
-    bounds = np.r_[0, np.cumsum(np.bincount(inv))]
-    return [order[bounds[i]:bounds[i + 1]] for i in range(len(bounds) - 1)]
+class _SortedScores:
+    """One score vector sorted once, so the AUC of any row weighting (a bootstrap resample is a
+    vector of row multiplicities) costs one pass. Ties count one half, as in roc_auc_score."""
+
+    def __init__(self, y: np.ndarray, p: np.ndarray):
+        order = np.argsort(np.asarray(p, dtype=float), kind="mergesort")
+        ps = np.asarray(p, dtype=float)[order]
+        self.order = order
+        self.pos = np.asarray(y)[order].astype(bool)
+        # tie groups along the sorted order
+        self.group = np.r_[0, np.cumsum(ps[1:] != ps[:-1])]
+        self.n_groups = int(self.group[-1]) + 1
+
+    def auc(self, w: np.ndarray) -> float:
+        w = w[self.order]
+        wp = np.where(self.pos, w, 0.0)
+        wn = w - wp
+        neg_in_group = np.bincount(self.group, weights=wn, minlength=self.n_groups)
+        neg_below_group = np.r_[0.0, np.cumsum(neg_in_group)[:-1]]
+        pos_in_group = np.bincount(self.group, weights=wp, minlength=self.n_groups)
+        total_pos, total_neg = pos_in_group.sum(), neg_in_group.sum()
+        if total_pos == 0 or total_neg == 0:
+            return float("nan")
+        num = np.sum(pos_in_group * (neg_below_group + 0.5 * neg_in_group))
+        return float(num / (total_pos * total_neg))
 
 
-def bootstrap_auc(y: np.ndarray, probs: dict[str, np.ndarray], groups: np.ndarray | None = None,
+def bootstrap_auc(y: np.ndarray, probs: dict, groups: np.ndarray | None = None,
                   n_boot: int = 2000, seed: int = 0, level: float = 0.95) -> dict:
     """Percentile CI of AUC by resampling patients (clusters) with replacement. With two or more
     score sets, the same resamples are used for every set, so differences are paired.
-    Returns {name: (auc, lo, hi)} and the resampled AUCs under '_samples'."""
+    Returns {name: (auc, lo, hi)} and the resampled AUCs under '_samples'.
+
+    A resample is represented by row multiplicities (how often each row's patient was drawn); the
+    AUC of the resample equals the weighted AUC with those multiplicities."""
     y = np.asarray(y).astype(int)
-    clusters = _cluster_indices(groups, len(y))
-    sizes = np.array([len(c) for c in clusters])
-    flat = np.concatenate(clusters)
-    starts = np.r_[0, np.cumsum(sizes)[:-1]]
+    if groups is None:
+        cluster_of = np.arange(len(y))
+    else:
+        _, cluster_of = np.unique(groups, return_inverse=True)
+    n_clusters = int(cluster_of.max()) + 1 if len(y) else 0
     rng = np.random.default_rng(seed)
+    sorted_scores = {k: _SortedScores(y, p) for k, p in probs.items()}
     samples = {k: np.empty(n_boot) for k in probs}
     for b in range(n_boot):
-        pick = rng.integers(0, len(clusters), len(clusters))
-        sz, st = sizes[pick], starts[pick]
-        within = np.arange(sz.sum()) - np.repeat(np.cumsum(sz) - sz, sz)
-        idx = flat[np.repeat(st, sz) + within]
-        yb = y[idx]
-        if yb.min() == yb.max():
+        pick = rng.integers(0, n_clusters, n_clusters)
+        w = np.bincount(pick, minlength=n_clusters)[cluster_of].astype(float)
+        yw = np.bincount(y, weights=w, minlength=2)
+        if yw[0] == 0 or yw[1] == 0:
             for k in probs:
                 samples[k][b] = np.nan
             continue
-        for k, p in probs.items():
-            samples[k][b] = roc_auc_score(yb, np.asarray(p)[idx])
+        for k, ss in sorted_scores.items():
+            samples[k][b] = ss.auc(w)
     alpha = (1 - level) / 2
     out = {}
     for k, p in probs.items():

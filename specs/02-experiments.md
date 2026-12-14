@@ -21,6 +21,10 @@ re-derived on validation data, in this order:
 The first run (all fusion models on ClinicalModernBERT, a self-written Strokeformer) is archived in
 `results_frozen_v1/` and is not part of the report.
 
+**Next phase (2026-12-13).** The experiments for our own paper (classical baselines, strict setting,
+seeds, calibration, robustness, external and temporal validation, ablations, explanations) are
+designed in `specs/03-paper-experiments.md`. That file overrides point 3 above.
+
 ## Data used
 
 - MIMIC-IV cohort: 65,391 ICU admissions, 5,503 strokes (8.42%, natural rate), with the 5 patient-grouped

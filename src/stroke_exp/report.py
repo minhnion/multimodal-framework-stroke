@@ -1,16 +1,19 @@
 """Collect predictions into the result tables, select the main fusion method on validation, and
 test the differences.
 
+A run is one (seed, fold) pair; models with random training have several seeds (runner.seed_dir).
 Numbers reported per model:
-  - mean and standard deviation over the 5 test folds of AUC, AUPRC, F1, recall, precision,
-    accuracy and specificity, at the threshold chosen on each fold's validation rows;
-  - AUC of the pooled out-of-fold test predictions with a 95% CI from a patient-level bootstrap;
-  - validation AUC (mean over folds), the quantity used for model selection.
+  - mean and standard deviation over all runs (5 test folds x seeds) of AUC, AUPRC, F1, recall,
+    precision, accuracy and specificity, at the threshold chosen on each run's validation rows;
+  - pooled AUC: the AUC of each seed's out-of-fold test predictions, averaged over seeds, with a
+    95% CI from a patient-level bootstrap of that seed average;
+  - validation AUC (mean over runs), the quantity used for model selection.
 Model selection (text encoder of the fusion models, main fusion method): highest mean validation
 AUC; candidates within SELECTION_TIE of the best are tied and the tie goes to the higher mean
 validation AUPRC. Test rows play no part in any choice.
-Comparisons on the pooled test predictions: DeLong's test and a paired patient-level bootstrap CI
-of the AUC difference.
+Comparisons on the pooled test predictions: the AUC difference of the seed averages with its
+paired patient-level bootstrap CI, and DeLong's test run once per seed pair (same seed; a model
+with one seed is paired with every seed of the other), reporting the largest p.
 eICU (Table 6) is reported only when PREDICT_EICU is on: each fold model predicts the whole cohort
 at its own threshold; the table gives the mean over the 5 models, and the AUC of their averaged
 probability.
@@ -25,7 +28,9 @@ import numpy as np
 import pandas as pd
 
 from .config import CI_LEVEL, ENCODERS, MAIN_ENCODER, N_BOOTSTRAP, PREDICT_EICU, RESULTS_DIR, SEED, SELECTION_TIE
-from .metrics import binary_metrics, bootstrap_auc, delong_test
+from sklearn.metrics import roc_auc_score
+
+from .metrics import Platt, binary_metrics, bootstrap_auc, delong_test
 from .runner import EXPERIMENTS, GROUPS
 
 METRICS = ["auc", "auprc", "f1", "recall", "precision", "accuracy", "specificity"]
@@ -35,41 +40,97 @@ LABELS = {"auc": "AUC", "auprc": "AUPRC", "f1": "F1", "recall": "Recall", "preci
 TABULAR = GROUPS["classic"] + GROUPS["tabular_dl"]
 TEXT_MAIN = f"text_{MAIN_ENCODER}"
 FUSION_CANDIDATES = GROUPS["late"] + GROUPS["fusion"]
-TABLE2 = TABULAR + [TEXT_MAIN] + FUSION_CANDIDATES
-TABLE3 = [f"text_{k}" for k in ENCODERS]
+SHORTCUTS = GROUPS["shortcut"]
+CLASSIC_TEXT = ["tfidf_lr"]
+CLASSIC_MULTIMODAL = ["tfidf_tab_lr", "catboost_tfidf"]
+TABLE2 = TABULAR + SHORTCUTS + CLASSIC_TEXT + [TEXT_MAIN] + CLASSIC_MULTIMODAL + FUSION_CANDIDATES
+ENCODER_CANDIDATES = [f"text_{k}" for k in ENCODERS]
+TABLE3 = CLASSIC_TEXT + ENCODER_CANDIDATES
 TABLE6 = ["lr", "catboost", "strokeformer", TEXT_MAIN] + FUSION_CANDIDATES
+N_FOLDS = 5
+
+
+def _read_seed(d: Path, seed: int) -> tuple[list[pd.DataFrame], list[dict]] | None:
+    files = sorted(d.glob("fold*.pkl"))
+    if len(files) != N_FOLDS:
+        return None
+    frames, summ = [], []
+    for f in files:
+        k = int(f.stem[4:])
+        frames.append(pd.read_pickle(f).assign(fold=k, seed=seed))
+        js = json.loads(f.with_suffix(".json").read_text())
+        js["seed"] = seed  # summaries written before seeds existed have no seed field
+        summ.append(js)
+    return frames, summ
 
 
 def load_predictions(results: Path = RESULTS_DIR) -> dict[str, dict]:
-    """{experiment: {"pred": DataFrame of all folds, "summaries": [fold json]}} for finished runs
-    (all 5 folds present)."""
+    """{experiment: {"pred": DataFrame of all runs (columns fold, seed), "summaries": [run json],
+    "seeds": [seeds]}} with every seed whose 5 folds have all finished."""
     out = {}
     for name in EXPERIMENTS:
-        d = Path(results) / "predictions" / name
-        files = sorted(d.glob("fold*.pkl"))
-        if len(files) != 5:
-            continue
-        frames, summ = [], []
-        for f in files:
-            k = int(f.stem[4:])
-            frames.append(pd.read_pickle(f).assign(fold=k))
-            summ.append(json.loads(f.with_suffix(".json").read_text()))
-        out[name] = {"pred": pd.concat(frames, ignore_index=True), "summaries": sorted(summ, key=lambda s: s["fold"])}
+        base = Path(results) / "predictions" / name
+        dirs = [(0, base)] + sorted((int(d.name[4:]), d) for d in base.glob("seed*") if d.name[4:].isdigit())
+        frames, summ, seeds = [], [], []
+        for seed, d in dirs:
+            got = _read_seed(d, seed)
+            if got is None:
+                continue
+            frames += got[0]
+            summ += got[1]
+            seeds.append(seed)
+        if seeds:
+            out[name] = {"pred": pd.concat(frames, ignore_index=True), "seeds": seeds,
+                         "summaries": sorted(summ, key=lambda s: (s["seed"], s["fold"]))}
     return out
 
 
 def fold_metrics(entry: dict, split: str) -> pd.DataFrame:
+    """One row per run (seed, fold), at the run's own validation threshold."""
     rows = []
+    p = entry["pred"]
+    seed_col = p.seed if "seed" in p else pd.Series(0, index=p.index)  # entries without seeds are seed 0
     for s in entry["summaries"]:
-        p = entry["pred"]
-        p = p[(p.fold == s["fold"]) & (p.split == split)]
-        rows.append({"fold": s["fold"], **binary_metrics(p.y.to_numpy(), p.prob.to_numpy(), s["threshold"])})
+        q = p[(p.fold == s["fold"]) & (seed_col == s.get("seed", 0)) & (p.split == split)]
+        rows.append({"seed": s.get("seed", 0), "fold": s["fold"],
+                     **binary_metrics(q.y.to_numpy(), q.prob.to_numpy(), s["threshold"])})
     return pd.DataFrame(rows)
 
 
-def pooled_test(entry: dict) -> pd.DataFrame:
+def recalibrated_test(entry: dict) -> pd.DataFrame:
+    """Test rows of every run with `prob` replaced by its Platt recalibration, fitted on the same
+    run's validation rows (the raw score is kept in `prob_raw`). Each fold's model puts its scores
+    on its own scale; pooling the folds' out-of-fold scores without this step mixes those scales and
+    lowers the pooled AUC of a model whose folds disagree, though no fold ranks worse. The map is
+    increasing, so the AUC of every fold is unchanged, and it uses validation rows only."""
     p = entry["pred"]
-    return p[p.split == "test"].sort_values("row").reset_index(drop=True)
+    seed_col = p.seed if "seed" in p else pd.Series(0, index=p.index)
+    parts = []
+    for (seed, fold), run in p.assign(seed=seed_col).groupby(["seed", "fold"]):
+        val, test = run[run.split == "val"], run[run.split == "test"]
+        cal = Platt().fit(val.prob.to_numpy(), val.y.to_numpy())
+        prob = cal(test.prob.to_numpy()) if cal.b > 0 else test.prob.to_numpy()  # never reverse a ranking
+        parts.append(test.assign(prob_raw=test.prob, prob=prob))
+    return pd.concat(parts, ignore_index=True)
+
+
+def pooled_test(entry: dict) -> dict[int, pd.DataFrame]:
+    """{seed: that seed's out-of-fold test predictions (recalibrated per run), sorted by row}."""
+    p = recalibrated_test(entry)
+    return {s: g.sort_values("row").reset_index(drop=True) for s, g in p.groupby("seed")}
+
+
+def seed_pairs(seeds_a: list[int], seeds_b: list[int]) -> list[tuple[int, int]]:
+    """Seed runs compared with each other: same seed when both have it; a model with one seed is
+    paired with every seed of the other."""
+    if len(seeds_b) == 1:
+        return [(s, seeds_b[0]) for s in seeds_a]
+    if len(seeds_a) == 1:
+        return [(seeds_a[0], s) for s in seeds_b]
+    common = [s for s in seeds_a if s in seeds_b]
+    if not common:
+        raise ValueError(f"no common seed between {seeds_a} and {seeds_b}")
+    return [(s, s) for s in common]
 
 
 def has_eicu(entry: dict) -> bool:
@@ -108,20 +169,29 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
     names = list(preds)
     summary = {"mimic": {}, "eicu": {}, "val": {}}
     pooled = {n: pooled_test(preds[n]) for n in names}
-    ref = pooled[names[0]] if names else None
+    ref = next(iter(pooled[names[0]].values())) if names else None
     for n in names:
-        if not np.array_equal(pooled[n].row.to_numpy(), ref.row.to_numpy()):
-            raise ValueError(f"{n}: test rows differ from {names[0]}")
-    boot = {}
+        for seed, frame in pooled[n].items():
+            if not np.array_equal(frame.row.to_numpy(), ref.row.to_numpy()):
+                raise ValueError(f"{n} seed {seed}: test rows differ from {names[0]}")
+    samples, point = {}, {}
     if names:
-        boot = bootstrap_auc(ref.y.to_numpy(), {n: pooled[n].prob.to_numpy() for n in names},
+        boot = bootstrap_auc(ref.y.to_numpy(), {(n, sd): f.prob.to_numpy() for n in names for sd, f in pooled[n].items()},
                              ref.subject_id.to_numpy(), n_boot=n_boot, seed=SEED, level=CI_LEVEL)
+        lo_q, hi_q = (1 - CI_LEVEL) / 2, 1 - (1 - CI_LEVEL) / 2
+        for n in names:
+            samples[n] = np.mean([boot["_samples"][(n, sd)] for sd in pooled[n]], axis=0)
+            point[n] = float(np.mean([boot[(n, sd)][0] for sd in pooled[n]]))
+            ok = samples[n][~np.isnan(samples[n])]
+            point[n] = (point[n], float(np.quantile(ok, lo_q)), float(np.quantile(ok, hi_q)))
     for n in names:
         fm = fold_metrics(preds[n], "test")
         vm = fold_metrics(preds[n], "val")
         params = [s.get("n_params") for s in preds[n]["summaries"]]
+        raw = float(np.mean([roc_auc_score(f.y, f.prob_raw) for f in pooled[n].values()]))
         summary["mimic"][n] = {"mean": fm[METRICS].mean().to_dict(), "std": fm[METRICS].std(ddof=1).to_dict(),
-                               "folds": fm.to_dict("records"), "pooled_auc": boot[n],
+                               "folds": fm.to_dict("records"), "pooled_auc": point[n], "pooled_auc_raw": raw,
+                               "seeds": preds[n]["seeds"],
                                "n_params": params[0] if params[0] is not None and len(set(params)) == 1 else None}
         summary["val"][n] = {"auc": float(vm.auc.mean()), "auc_sd": float(vm.auc.std(ddof=1)),
                              "auprc": float(vm.auprc.mean())}
@@ -131,26 +201,31 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
             summary["eicu"][n] = {"mean": em[METRICS].mean().to_dict(), "std": em[METRICS].std(ddof=1).to_dict(),
                                   "ensemble_auc": float(binary_metrics(ens.y.to_numpy(), ens.prob.to_numpy(), 0.5)["auc"])}
     summary["_pooled"] = pooled
-    summary["_boot"] = boot.get("_samples", {})
+    summary["_boot"] = samples
     return summary
 
 
 def compare(summary: dict, ref: str, names: list[str]) -> dict:
-    """Reference model against each of `names` on the pooled test predictions: DeLong p and the
-    paired bootstrap CI of AUC(ref) - AUC(model)."""
+    """Reference model against each of `names` on the pooled test predictions: AUC difference of
+    the seed averages with its paired bootstrap CI, and the largest DeLong p over the seed pairs."""
     pooled, samples = summary["_pooled"], summary["_boot"]
     out = {}
     if ref not in pooled:
         return out
-    y = pooled[ref].y.to_numpy()
     lo_q, hi_q = (1 - CI_LEVEL) / 2, 1 - (1 - CI_LEVEL) / 2
     for n in names:
         if n == ref or n not in pooled:
             continue
-        d = delong_test(y, pooled[ref].prob.to_numpy(), pooled[n].prob.to_numpy())
+        tests = []
+        for sa, sb in seed_pairs(sorted(pooled[ref]), sorted(pooled[n])):
+            a, b = pooled[ref][sa], pooled[n][sb]
+            tests.append(delong_test(a.y.to_numpy(), a.prob.to_numpy(), b.prob.to_numpy()))
+        auc1 = summary["mimic"][ref]["pooled_auc"][0]
+        auc2 = summary["mimic"][n]["pooled_auc"][0]
         diff = samples[ref] - samples[n]
-        d["ci"] = (float(np.nanquantile(diff, lo_q)), float(np.nanquantile(diff, hi_q)))
-        out[n] = d
+        out[n] = {"auc1": auc1, "auc2": auc2, "diff": auc1 - auc2, "p": max(t["p"] for t in tests),
+                  "p_per_pair": [t["p"] for t in tests], "n_pairs": len(tests),
+                  "ci": (float(np.nanquantile(diff, lo_q)), float(np.nanquantile(diff, hi_q)))}
     return out
 
 
@@ -176,8 +251,8 @@ def main_table(summary: dict, names: list[str], metrics: list[str], ref: str | N
     the comparison with `ref` (DeLong p, bootstrap CI of AUC(ref) - AUC(row))."""
     tests = compare(summary, ref, names) if ref else {}
     ref_label = EXPERIMENTS[ref].display if ref else ""
-    head = ["Modality", "Model"] + [LABELS[m] for m in metrics]
-    head.insert(3, "Pooled AUC (95% CI)")
+    head = ["Modality", "Model", "Seeds"] + [LABELS[m] for m in metrics]
+    head.insert(4, "Pooled AUC (95% CI)")
     if with_val:
         head.append("Val AUC")
     if with_params:
@@ -192,9 +267,9 @@ def main_table(summary: dict, names: list[str], metrics: list[str], ref: str | N
         if s is None:
             lines.append(f"| {e.modality} | {label} | " + " | ".join(["not run"] * (len(head) - 2)) + " |")
             continue
-        cells = [e.modality, label] + [_fmt(s["mean"][m], s["std"][m]) for m in metrics]
+        cells = [e.modality, label, str(len(s["seeds"]))] + [_fmt(s["mean"][m], s["std"][m]) for m in metrics]
         auc, lo, hi = s["pooled_auc"]
-        cells.insert(3, f"{auc:.4f} ({lo:.4f}-{hi:.4f})")
+        cells.insert(4, f"{auc:.4f} ({lo:.4f}-{hi:.4f})")
         if with_val:
             v = summary["val"][n]
             cells.append(_fmt(v["auc"], v["auc_sd"]))
@@ -209,7 +284,7 @@ def main_table(summary: dict, names: list[str], metrics: list[str], ref: str | N
 
 
 def selection_table(table: pd.DataFrame) -> str:
-    lines = ["| Candidate | Val AUC (mean ± sd over folds) | Val AUPRC | Within tie of best | Chosen |",
+    lines = ["| Candidate | Val AUC (mean ± sd over runs) | Val AUPRC | Within tie of best | Chosen |",
              "|---|---|---|---|---|"]
     for r in table.itertuples():
         lines.append(f"| {EXPERIMENTS[r.name].display} | {r.val_auc:.4f} ± {r.val_auc_sd:.4f} | {r.val_auprc:.4f} | "
@@ -222,11 +297,16 @@ def key_comparisons(summary: dict, preds: dict, chosen: str) -> str:
     best_tab, _ = select(preds, TABULAR)
     best_late, _ = select(preds, GROUPS["late"])
     best_joint, _ = select(preds, GROUPS["fusion"])
+    best_classic_mm, _ = select(preds, CLASSIC_MULTIMODAL)
     pairs = [("Main method vs text only", chosen, TEXT_MAIN),
              ("Main method vs best tabular model (validation)", chosen, best_tab),
+             ("Main method vs best classical text + tabular model (validation)", chosen, best_classic_mm),
              ("Best joint fusion vs best late fusion (validation)", best_joint, best_late),
-             ("Best late fusion vs text only", best_late, TEXT_MAIN)]
-    lines = ["| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p |", "|---|---|---|---|---|---|---|"]
+             ("Best late fusion vs text only", best_late, TEXT_MAIN),
+             ("Deep text encoder vs TF-IDF (text only)", TEXT_MAIN, "tfidf_lr"),
+             ("CatBoost with text-availability flags vs CatBoost", "catboost_flags", "catboost")]
+    lines = ["| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p (max over seed pairs) |",
+             "|---|---|---|---|---|---|---|"]
     for q, a, b in pairs:
         if a is None or b is None or a == b or a not in preds or b not in preds:
             continue
@@ -237,17 +317,18 @@ def key_comparisons(summary: dict, preds: dict, chosen: str) -> str:
 
 
 def late_weights_table(preds: dict) -> str:
-    lines = ["| Late fusion | Tabular weight per fold | Val AUC at chosen weight | Val AUC of the plain average |",
-             "|---|---|---|---|"]
+    lines = ["| Late fusion | Seed | Tabular weight per fold | Val AUC at chosen weight | Val AUC of the plain average |",
+             "|---|---|---|---|---|"]
     for n in GROUPS["late"]:
         if n not in preds:
             continue
-        ss = preds[n]["summaries"]
-        ws = [s["weight_tabular"] for s in ss]
-        chosen = [s["val_auc_by_weight"][str(s["weight_tabular"])] for s in ss]
-        plain = [s["val_auc_by_weight"]["0.5"] for s in ss]
-        lines.append(f"| {EXPERIMENTS[n].display} | {', '.join(f'{w:.2f}' for w in ws)} | {np.mean(chosen):.4f} | "
-                     f"{np.mean(plain):.4f} |")
+        for seed in preds[n]["seeds"]:
+            ss = [s for s in preds[n]["summaries"] if s["seed"] == seed]
+            ws = [s["weight_tabular"] for s in ss]
+            chosen = [s["val_auc_by_weight"][str(s["weight_tabular"])] for s in ss]
+            plain = [s["val_auc_by_weight"]["0.5"] for s in ss]
+            lines.append(f"| {EXPERIMENTS[n].display} | {seed} | {', '.join(f'{w:.2f}' for w in ws)} | "
+                         f"{np.mean(chosen):.4f} | {np.mean(plain):.4f} |")
     return "\n".join(lines)
 
 
@@ -296,17 +377,21 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     summary = summarize(preds, n_boot)
     tables = Path(results) / "tables"
     tables.mkdir(parents=True, exist_ok=True)
-    enc_chosen, enc_table = select(preds, TABLE3)
+    enc_chosen, enc_table = select(preds, ENCODER_CANDIDATES)
     chosen, sel_table = select(preds, FUSION_CANDIDATES)
     missing = [n for n in FUSION_CANDIDATES if n not in preds]
     short = ["auc", "auprc", "f1", "recall", "precision"]
     parts = ["# Results (MIMIC-IV)\n",
-             "Test metrics: mean ± sd over the 5 test folds at the F1-optimal threshold of each fold's validation "
-             f"rows. Pooled AUC: all out-of-fold test predictions together, 95% CI from {n_boot} patient-level "
-             "bootstrap resamples. Val AUC: mean ± sd over folds on the validation rows, the only basis of model "
-             f"selection (ties within {SELECTION_TIE} broken by validation AUPRC). Comparisons on the pooled test "
-             "predictions: DeLong p and the paired bootstrap 95% CI of the AUC difference. Text encoders are "
-             "frozen; the Strokeformer is the official model and checkpoint with its pre-trained blocks frozen.\n"]
+             "A run is one (seed, test fold) pair. Test metrics: mean ± sd over all runs at the F1-optimal "
+             "threshold of each run's validation rows. Pooled AUC: AUC of each seed's out-of-fold test predictions, "
+             "each run's scores first recalibrated (Platt) on its own validation rows so that the folds share one "
+             "scale (this changes no fold's AUC), "
+             f"averaged over seeds; 95% CI from {n_boot} patient-level bootstrap resamples of that average. Val AUC: "
+             "mean ± sd over runs on the validation rows, the only basis of model selection (ties within "
+             f"{SELECTION_TIE} broken by validation AUPRC). Comparisons on the pooled test predictions: the paired "
+             "bootstrap 95% CI of the AUC difference, and the largest DeLong p over seed pairs. Text encoders are "
+             "frozen; the Strokeformer is the official model and checkpoint with its pre-trained blocks frozen. "
+             "Classical and rule baselines are deterministic and have one seed.\n"]
     if with_cohort:
         parts += ["## Table 1. Cohorts\n", cohort_table(results), ""]
     parts += ["## Table 3. Text encoders, text only\n",

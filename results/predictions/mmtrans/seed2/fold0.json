@@ -1,0 +1,96 @@
+{
+  "experiment": "mmtrans",
+  "fold": 0,
+  "seed": 2,
+  "threshold": 0.8699919581413269,
+  "val": {
+    "auc": 0.946356246406825,
+    "auprc": 0.8274014272313068,
+    "f1": 0.7876984126984128,
+    "recall": 0.720508166969147,
+    "precision": 0.8687089715536105,
+    "specificity": 0.9900645802285146,
+    "accuracy": 0.9675265553869499,
+    "brier": 0.0310531665230635,
+    "threshold": 0.8699919581413269,
+    "n": 6590,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.9501230792822835,
+    "auprc": 0.8310867984954331,
+    "f1": 0.7933070866141732,
+    "recall": 0.7320617620345141,
+    "precision": 0.8657357679914071,
+    "specificity": 0.9895002099958001,
+    "accuracy": 0.9677072120559742,
+    "brier": 0.029890005098968688,
+    "threshold": 0.8699919581413269,
+    "n": 13006,
+    "n_pos": 1101
+  },
+  "eicu": null,
+  "spec": {
+    "name": "mmtrans",
+    "display": "MM-Trans (early fusion)",
+    "modality": "Tab + Text",
+    "family": "fusion_nn",
+    "model": "mmtrans",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5312103577557301,
+      "val_loss": 0.42035117899724855,
+      "val_auc": 0.9411556281628578,
+      "seconds": 527.8
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.43092434614209796,
+      "val_loss": 0.4301230673911403,
+      "val_auc": 0.9438817077982828,
+      "seconds": 520.8
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.40203486811741823,
+      "val_loss": 0.4080290133854281,
+      "val_auc": 0.946356246406825,
+      "seconds": 518.9
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.3821012904321945,
+      "val_loss": 0.5555111072228286,
+      "val_auc": 0.9411919919194323,
+      "seconds": 442.2
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.3824252213923095,
+      "val_loss": 0.46222703524911846,
+      "val_auc": 0.9453972650247678,
+      "seconds": 514.2
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.36657988245879924,
+      "val_loss": 0.5082381089417227,
+      "val_auc": 0.9457705194517547,
+      "seconds": 515.3
+    }
+  ],
+  "best_epoch": 3,
+  "best_val_auc": 0.946356246406825,
+  "selected_on": "val_auc",
+  "n_params": 3108833,
+  "alpha": [
+    5.945858218644508,
+    0.5459064466908259
+  ],
+  "seconds": 3162.5
+}

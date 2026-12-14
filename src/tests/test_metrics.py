@@ -81,3 +81,33 @@ def test_bootstrap_ci_contains_auc_and_clusters_matter():
     assert np.mean(out["_samples"]["a"] > out["_samples"]["b"]) > 0.9
     flat = bootstrap_auc(y, {"a": p1}, None, n_boot=200, seed=1)
     assert flat["a"][1] < flat["a"][0] < flat["a"][2]
+
+
+def _bootstrap_by_index(y, p, groups, n_boot, seed):
+    """The previous implementation: materialise each resample's rows and call roc_auc_score."""
+    _, inv = np.unique(groups, return_inverse=True)
+    members = [np.flatnonzero(inv == c) for c in range(inv.max() + 1)]
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(n_boot):
+        pick = rng.integers(0, len(members), len(members))
+        idx = np.concatenate([members[c] for c in pick])
+        out.append(roc_auc_score(y[idx], p[idx]) if y[idx].min() != y[idx].max() else np.nan)
+    return np.array(out)
+
+
+def test_fast_bootstrap_equals_resampling_rows():
+    rng = np.random.default_rng(3)
+    y, p1, _ = _data(400, seed=3)
+    p1 = np.round(p1, 1)  # many ties
+    groups = rng.integers(0, 120, 400)
+    fast = bootstrap_auc(y, {"a": p1}, groups, n_boot=60, seed=7)["_samples"]["a"]
+    slow = _bootstrap_by_index(y, p1, groups, 60, 7)
+    np.testing.assert_allclose(fast, slow, rtol=0, atol=1e-12)
+
+
+def test_fast_bootstrap_accepts_tuple_keys():
+    y, p1, p2 = _data(200)
+    out = bootstrap_auc(y, {("a", 0): p1, ("a", 1): p2}, None, n_boot=20, seed=0)
+    assert out[("a", 0)][0] == pytest.approx(roc_auc_score(y, p1))
+    assert out["_samples"][("a", 1)].shape == (20,)

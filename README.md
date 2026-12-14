@@ -152,13 +152,15 @@ Experiment names (the groups expand to these):
 
 Outputs, per experiment and fold:
 - `results/predictions/<exp>/fold<k>.json`: threshold, metrics, training history, hyperparameters;
-- `results/predictions/<exp>/fold<k>.pkl`: per-row probabilities;
+- `results/predictions/<exp>/fold<k>.pkl`: per-row probabilities (seed s > 0 in `<exp>/seed<s>/`, from
+  `train --seed s`);
 - `results/checkpoints/<exp>/fold<k>.pt`: weights.
 
 ### 4. Report and analyses
 
 ```bash
 python src/run.py report                                    # results/tables/results.md and summary.json
+python src/run.py evaluate                                  # calibration, operating points, decision curves, subgroups
 python src/run.py analyze --what subgroups,shap,attention   # results/tables/*.md, results/figures/*.png
 ```
 

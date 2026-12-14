@@ -1,0 +1,96 @@
+{
+  "experiment": "ft_transformer",
+  "fold": 3,
+  "seed": 1,
+  "threshold": 0.4134075343608856,
+  "val": {
+    "auc": 0.8229881334736804,
+    "auprc": 0.3567548463059801,
+    "f1": 0.4118092354277063,
+    "recall": 0.4918625678119349,
+    "precision": 0.3541666666666667,
+    "specificity": 0.9177446102819237,
+    "accuracy": 0.8819687072763178,
+    "brier": 0.08521262883818274,
+    "threshold": 0.4134075343608856,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.8229740717835955,
+    "auprc": 0.38016833427606267,
+    "f1": 0.44230769230769235,
+    "recall": 0.5227272727272727,
+    "precision": 0.38333333333333336,
+    "specificity": 0.9223146048542874,
+    "accuracy": 0.8885215653109864,
+    "brier": 0.08067902411948528,
+    "threshold": 0.4134075343608856,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "ft_transformer",
+    "display": "FT-Transformer",
+    "modality": "Tabular",
+    "family": "tabular_nn",
+    "model": "ft",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.6933510599304934,
+      "val_loss": 0.8089339461177022,
+      "val_auc": 0.8024692690855547,
+      "seconds": 47.8
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6494502481428175,
+      "val_loss": 0.6942237924926462,
+      "val_auc": 0.8174655654818134,
+      "seconds": 47.2
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6393947316969418,
+      "val_loss": 0.6867536976831619,
+      "val_auc": 0.8229881334736804,
+      "seconds": 48.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.6393486440338875,
+      "val_loss": 0.762343707041014,
+      "val_auc": 0.8138202897507638,
+      "seconds": 50.4
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.6380517797446629,
+      "val_loss": 0.6652496298875523,
+      "val_auc": 0.8210928479963054,
+      "seconds": 52.5
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.6294735619936046,
+      "val_loss": 0.6834190959727965,
+      "val_auc": 0.8063376607019155,
+      "seconds": 51.3
+    }
+  ],
+  "best_epoch": 3,
+  "best_val_auc": 0.8229881334736804,
+  "selected_on": "val_auc",
+  "n_params": 906433,
+  "alpha": [
+    5.948181818181818,
+    0.5458868680126815
+  ],
+  "seconds": 302.4
+}

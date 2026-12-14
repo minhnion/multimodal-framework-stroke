@@ -1,0 +1,110 @@
+{
+  "experiment": "tabtransformer",
+  "fold": 4,
+  "seed": 1,
+  "threshold": 0.6524389982223511,
+  "val": {
+    "auc": 0.8170008328762671,
+    "auprc": 0.36931387948106537,
+    "f1": 0.4329004329004329,
+    "recall": 0.4553734061930783,
+    "precision": 0.41254125412541254,
+    "specificity": 0.9398445420750253,
+    "accuracy": 0.8987165610020103,
+    "brier": 0.09705716614994299,
+    "threshold": 0.6524389982223511,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.820310455575892,
+    "auprc": 0.3646174289345577,
+    "f1": 0.4010462074978204,
+    "recall": 0.4170444242973708,
+    "precision": 0.38623005877413935,
+    "specificity": 0.9388949260219008,
+    "accuracy": 0.8948415735496709,
+    "brier": 0.09575414774246817,
+    "threshold": 0.6524389982223511,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tabtransformer",
+    "display": "TabTransformer",
+    "modality": "Tabular",
+    "family": "tabular_nn",
+    "model": "tabtransformer",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.7280638186780395,
+      "val_loss": 0.5805697195705425,
+      "val_auc": 0.8006994190795764,
+      "seconds": 59.5
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6719611977711641,
+      "val_loss": 0.5732003317810901,
+      "val_auc": 0.8102682624896045,
+      "seconds": 63.8
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6622288586620797,
+      "val_loss": 0.7091257537657388,
+      "val_auc": 0.8120771367769966,
+      "seconds": 75.7
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.6501444588216339,
+      "val_loss": 0.7251565543350305,
+      "val_auc": 0.8073414995835619,
+      "seconds": 71.3
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.6480992420865427,
+      "val_loss": 0.631182699195104,
+      "val_auc": 0.8170008328762671,
+      "seconds": 57.4
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.645014338990293,
+      "val_loss": 0.6030606451355472,
+      "val_auc": 0.8159009498975373,
+      "seconds": 52.6
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.637166652748032,
+      "val_loss": 0.6694088125428885,
+      "val_auc": 0.8163821775559238,
+      "seconds": 54.7
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.6378856007137447,
+      "val_loss": 0.6627504814163286,
+      "val_auc": 0.8158863299334992,
+      "seconds": 52.7
+    }
+  ],
+  "best_epoch": 5,
+  "best_val_auc": 0.8170008328762671,
+  "selected_on": "val_auc",
+  "n_params": 1013491,
+  "alpha": [
+    5.954037912230589,
+    0.5458375984954889
+  ],
+  "seconds": 492.6
+}

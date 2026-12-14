@@ -1,0 +1,43 @@
+{
+  "experiment": "flag_radiology",
+  "fold": 0,
+  "seed": 0,
+  "threshold": 1.0,
+  "val": {
+    "auc": 0.7988038427775418,
+    "auprc": 0.22135980060397,
+    "f1": 0.38500851788756385,
+    "recall": 0.8203266787658802,
+    "precision": 0.25153032832498606,
+    "specificity": 0.7772810067892035,
+    "accuracy": 0.7808801213960547,
+    "brier": 0.21911987860394538,
+    "threshold": 1.0,
+    "n": 6590,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.8122713840001129,
+    "auprc": 0.23471947143739336,
+    "f1": 0.4004310344827586,
+    "recall": 0.8437783832879201,
+    "precision": 0.2625035320712066,
+    "specificity": 0.7807643847123058,
+    "accuracy": 0.7860987236660003,
+    "brier": 0.2139012763339997,
+    "threshold": 1.0,
+    "n": 13006,
+    "n_pos": 1101
+  },
+  "eicu": null,
+  "spec": {
+    "name": "flag_radiology",
+    "display": "Neuro-imaging report present (flag alone)",
+    "modality": "Availability",
+    "family": "rule",
+    "model": "has_radiology",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  }
+}

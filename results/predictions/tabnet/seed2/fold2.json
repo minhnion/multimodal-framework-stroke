@@ -1,0 +1,47 @@
+{
+  "experiment": "tabnet",
+  "fold": 2,
+  "seed": 2,
+  "threshold": 0.7448917627334595,
+  "val": {
+    "auc": 0.7906692874680871,
+    "auprc": 0.2917039781307493,
+    "f1": 0.34504792332268375,
+    "recall": 0.39344262295081966,
+    "precision": 0.30725462304409673,
+    "specificity": 0.9183707676835401,
+    "accuracy": 0.874136607828089,
+    "brier": 0.19469264435772804,
+    "threshold": 0.7448917627334595,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.8028584399504747,
+    "auprc": 0.337887169959903,
+    "f1": 0.3860610806577917,
+    "recall": 0.4481818181818182,
+    "precision": 0.3390646492434663,
+    "specificity": 0.9206768468840281,
+    "accuracy": 0.8813469542186909,
+    "brier": 0.19087659414235755,
+    "threshold": 0.7448917627334595,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tabnet",
+    "display": "TabNet",
+    "modality": "Tabular",
+    "family": "tabnet",
+    "model": "tabnet",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  },
+  "best_epoch": 21,
+  "best_val_auc": 0.7906692874680872,
+  "selected_on": "val_auc",
+  "seconds": 80.3
+}

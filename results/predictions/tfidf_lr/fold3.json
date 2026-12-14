@@ -1,0 +1,78 @@
+{
+  "experiment": "tfidf_lr",
+  "fold": 3,
+  "seed": 0,
+  "threshold": 0.7641433634586856,
+  "val": {
+    "auc": 0.9466561106462863,
+    "auprc": 0.8241552793532789,
+    "f1": 0.7686496694995278,
+    "recall": 0.7359855334538878,
+    "precision": 0.8043478260869565,
+    "specificity": 0.9835820895522388,
+    "accuracy": 0.9627829257177578,
+    "brier": 0.047077408403855395,
+    "threshold": 0.7641433634586856,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.9435189384395735,
+    "auprc": 0.814511619660054,
+    "f1": 0.753514526710403,
+    "recall": 0.730909090909091,
+    "precision": 0.7775628626692457,
+    "specificity": 0.9806836314772823,
+    "accuracy": 0.9595602367955716,
+    "brier": 0.05045372204754457,
+    "threshold": 0.7641433634586856,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tfidf_lr",
+    "display": "TF-IDF + logistic regression",
+    "modality": "Text",
+    "family": "classic_text",
+    "model": "tfidf_lr",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  },
+  "vocabulary": 200000,
+  "params": {
+    "C": 1.0
+  },
+  "grid": [
+    {
+      "params": {
+        "C": 0.25
+      },
+      "val_auc": 0.9440072092821007,
+      "seconds": 13.2
+    },
+    {
+      "params": {
+        "C": 1.0
+      },
+      "val_auc": 0.9466561106462863,
+      "seconds": 25.0
+    },
+    {
+      "params": {
+        "C": 4.0
+      },
+      "val_auc": 0.9457126663247954,
+      "seconds": 31.6
+    },
+    {
+      "params": {
+        "C": 16.0
+      },
+      "val_auc": 0.9436431465337567,
+      "seconds": 39.7
+    }
+  ],
+  "seconds": 329.6
+}
