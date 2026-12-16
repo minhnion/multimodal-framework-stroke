@@ -30,6 +30,11 @@ N_FOLDS = 5
 VAL_FRACTION = 0.125
 SPLIT_SEED = 42
 
+# Strict views (specs/03, E2): what is known at T0 + h, for each horizon h in hours.
+STRICT_HORIZONS = (6, 12, 24)
+# Temporal split (specs/03, E7): train and validate on earlier anchor-year groups, test on these.
+TEMPORAL_TEST_PERIODS = ("2017 - 2019",)
+
 # The 31 tabular features of the paper: 23 continuous and 8 categorical.
 NUMERIC_FEATURES = [
     "age",

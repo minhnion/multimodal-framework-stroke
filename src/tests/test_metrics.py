@@ -111,3 +111,42 @@ def test_fast_bootstrap_accepts_tuple_keys():
     out = bootstrap_auc(y, {("a", 0): p1, ("a", 1): p2}, None, n_boot=20, seed=0)
     assert out[("a", 0)][0] == pytest.approx(roc_auc_score(y, p1))
     assert out["_samples"][("a", 1)].shape == (20,)
+
+
+def _bootstrap_ap_by_index(y, p, groups, n_boot, seed):
+    from sklearn.metrics import average_precision_score
+    _, cluster_of = np.unique(groups, return_inverse=True)
+    n = cluster_of.max() + 1
+    rng = np.random.default_rng(seed)
+    members = [np.flatnonzero(cluster_of == c) for c in range(n)]
+    out = []
+    for _ in range(n_boot):
+        idx = np.concatenate([members[c] for c in rng.integers(0, n, n)])
+        out.append(average_precision_score(y[idx], p[idx]) if y[idx].min() != y[idx].max() else np.nan)
+    return np.array(out)
+
+
+def test_weighted_average_precision_equals_sklearn():
+    from sklearn.metrics import average_precision_score
+    from stroke_exp.metrics import _SortedScores
+    rng = np.random.default_rng(5)
+    y, p, _ = _data(300, seed=5)
+    p = np.round(p, 1)  # ties
+    ss = _SortedScores(y, p)
+    for _ in range(5):
+        w = rng.integers(0, 4, len(y)).astype(float)
+        assert ss.ap(w) == pytest.approx(average_precision_score(y, p, sample_weight=w), abs=1e-12)
+    assert ss.ap(np.ones(len(y))) == pytest.approx(average_precision_score(y, p), abs=1e-12)
+
+
+def test_fast_ap_bootstrap_equals_resampling_rows():
+    rng = np.random.default_rng(3)
+    y, p1, p2 = _data(400, seed=3)
+    p1 = np.round(p1, 1)
+    groups = rng.integers(0, 120, 400)
+    out = bootstrap_auc(y, {"a": p1, "b": p2}, groups, n_boot=60, seed=7, with_ap=True)
+    slow = _bootstrap_ap_by_index(y, p1, groups, 60, 7)
+    np.testing.assert_allclose(out["_samples_ap"]["a"], slow, rtol=0, atol=1e-12)
+    ap, lo, hi = out["_ap"]["b"]
+    assert lo <= ap <= hi
+    assert "_ap" not in bootstrap_auc(y, {"a": p1}, groups, n_boot=5, seed=7)

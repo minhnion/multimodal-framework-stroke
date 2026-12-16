@@ -175,6 +175,28 @@ def test_report_tables(ctx):
     assert js["selection"]["main_method"] == chosen
 
 
+def test_text_streams(ctx):
+    """E5: a stream model reads its own store and gets its own row in Table 5."""
+    from stroke_exp.config import MAIN_ENCODER
+    names = (TEXT, f"{TEXT}_radiology", "crossattn", "crossattn_clinical")
+    for n in names:
+        runner.run_experiment(n, device="cpu", ctx=ctx, log=_quiet)
+    assert runner.EXPERIMENTS[f"{TEXT}_radiology"].variant == "radiology"
+    assert set(runner.GROUPS["streams"]) >= {f"{TEXT}_radiology", "crossattn_clinical", "mmtrans_radiology"}
+    assert ctx.store(MAIN_ENCODER, "radiology", ctx.mimic).path.parts[-2] == "radiology"
+    a = pd.read_pickle(ctx.pred_path(TEXT, 0)).prob.to_numpy()
+    b = pd.read_pickle(ctx.pred_path(f"{TEXT}_radiology", 0)).prob.to_numpy()
+    assert not np.allclose(a, b)
+    text = report.write_report(ctx.results, n_boot=50, log=_quiet, with_cohort=False)
+    t5 = text.split("## Table 5")[1].split("\n## ")[0]
+    assert "radiology text only" in t5 and "clinical text only" in t5
+    disp = runner.EXPERIMENTS[TEXT].display
+    assert f"| {disp} | radiology only |" in t5 and "| Cross-attention fusion (paper) | clinical only |" in t5
+    strict = report.write_report(ctx.results, n_boot=20, log=_quiet, with_cohort=False, setting="S24")
+    assert "Table 5" not in strict  # E5 is a setting-R table
+    report.write_report(ctx.results, n_boot=20, log=_quiet, with_cohort=False)
+
+
 def test_selection_tie_rule():
     def entry(auc_val_rows):
         # five folds; the val split of each fold gets predictions with a given AUC-like separation

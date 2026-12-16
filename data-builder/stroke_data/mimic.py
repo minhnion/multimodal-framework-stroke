@@ -101,16 +101,23 @@ def labels_for(cohort: pd.DataFrame, dx: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def comorbidities_for(cohort: pd.DataFrame, dx: pd.DataFrame, raw: RawPaths) -> pd.DataFrame:
-    """Flags from ICD codes of this admission and of every earlier admission of the patient."""
+def comorbidities_for(cohort: pd.DataFrame, dx: pd.DataFrame, raw: RawPaths, strict: bool = False) -> pd.DataFrame:
+    """Flags from ICD codes of this admission and of every earlier admission of the patient.
+
+    strict=True (the strict setting, specs/03 E2) keeps only admissions discharged by the time this
+    one starts: ICD codes are assigned at discharge, so the codes of the current admission are not
+    known at prediction time."""
     flags = codes.comorbidity_table(dx[dx.subject_id.isin(cohort.subject_id)], "hadm_id")
-    adm = pd.read_csv(raw.mimic_hosp / "admissions.csv.gz", usecols=["subject_id", "hadm_id", "admittime"],
-                      parse_dates=["admittime"])
-    flags = flags.merge(adm.rename(columns={"hadm_id": "src_hadm", "admittime": "src_time"}),
+    adm = pd.read_csv(raw.mimic_hosp / "admissions.csv.gz", usecols=["subject_id", "hadm_id", "admittime", "dischtime"],
+                      parse_dates=["admittime", "dischtime"])
+    flags = flags.merge(adm.rename(columns={"hadm_id": "src_hadm", "admittime": "src_time", "dischtime": "src_disch"}),
                         left_on="hadm_id", right_on="src_hadm").drop(columns="hadm_id")
     cur = cohort[["hadm_id", "subject_id", "admittime"]]
     pairs = cur.merge(flags, on="subject_id")
-    pairs = pairs[pairs.src_time <= pairs.admittime]
+    if strict:
+        pairs = pairs[(pairs.src_hadm != pairs.hadm_id) & (pairs.src_disch <= pairs.admittime)]
+    else:
+        pairs = pairs[pairs.src_time <= pairs.admittime]
     out = pairs.groupby("hadm_id")[COMORBIDITIES].max().reset_index()
     out = cur[["hadm_id"]].merge(out, on="hadm_id", how="left")
     out[COMORBIDITIES] = out[COMORBIDITIES].fillna(0).astype(int)
@@ -199,9 +206,12 @@ def omr_bmi(raw: RawPaths, cohort: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------- labevents
-def extract_labs(raw: RawPaths, cohort: pd.DataFrame, cache: Cache) -> pd.DataFrame:
+def extract_labs(raw: RawPaths, cohort: pd.DataFrame, cache: Cache, keep_storetime: bool = False) -> pd.DataFrame:
+    """Lab rows drawn in [pre_icu_start, cutoff] and resulted by the cutoff. keep_storetime keeps the
+    result time, which the strict views need to cut at an earlier horizon."""
     windows = cohort[["hadm_id", "subject_id", "pre_icu_start", "cutoff"]]
     item_ids = sorted({i for ids in MIMIC_LAB_ITEMS.values() for i in ids})
+    out_cols = ["hadm_id", "charttime", "itemid", "value", "valuenum"] + (["storetime"] if keep_storetime else [])
 
     def keep(chunk: pd.DataFrame) -> pd.DataFrame:
         chunk = chunk[chunk.itemid.isin(item_ids)]
@@ -210,10 +220,10 @@ def extract_labs(raw: RawPaths, cohort: pd.DataFrame, cache: Cache) -> pd.DataFr
         chunk["storetime"] = pd.to_datetime(chunk.storetime)
         ok = in_window(chunk.charttime, chunk.pre_icu_start, chunk.cutoff) & (
             chunk.storetime.isna() | (chunk.storetime <= chunk.cutoff))
-        return chunk.loc[ok, ["hadm_id", "charttime", "itemid", "value", "valuenum"]]
+        return chunk.loc[ok, out_cols]
 
     return cache.get_or_build(
-        "mimic_labs",
+        "mimic_labs_timed" if keep_storetime else "mimic_labs",
         {"items": item_ids, "windows": _frame_key(windows)},
         lambda: read_csv_filtered(
             raw.mimic_hosp / "labevents.csv.gz",
@@ -229,6 +239,20 @@ def lab_events_long(labs: pd.DataFrame) -> pd.DataFrame:
     ev = pd.DataFrame({"hadm_id": labs.hadm_id, "var": labs.itemid.map(item_to_var),
                        "value": parse_lab_value(labs.valuenum, labs.value)})
     return keep_plausible(ev)
+
+
+def tabular_features(df: pd.DataFrame, chart: pd.DataFrame, labs: pd.DataFrame, omr: pd.DataFrame) -> pd.DataFrame:
+    """Numeric features, ecg_af_24h and BMI of every row of df (hadm_id, stay_id) from chart and lab
+    rows that are already restricted to the observation window. Shared by the cohort build and the
+    strict views, so both compute features the same way."""
+    vit = chart_events_long(chart).merge(df[["stay_id", "hadm_id"]], on="stay_id")[["hadm_id", "var", "value"]]
+    agg = aggregate_events(pd.concat([vit, lab_events_long(labs)], ignore_index=True), "hadm_id")
+    out = df[["hadm_id", "stay_id"]].merge(agg, on="hadm_id", how="left")
+    out = out.merge(rhythm_af(chart), on="stay_id", how="left")
+    out = out.merge(chart_bmi(chart), on="stay_id", how="left").merge(omr, on="hadm_id", how="left")
+    out["bmi"] = out.bmi_chart.combine_first(out.bmi_omr)
+    out["bmi_source"] = np.select([out.bmi_chart.notna(), out.bmi_omr.notna()], ["icu_chart", "omr"], "missing")
+    return out.drop(columns=["stay_id", "bmi_chart", "bmi_omr"])
 
 
 # -------------------------------------------------------------------- notes
@@ -331,15 +355,9 @@ def build(raw: RawPaths, cache: Cache) -> Tuple[pd.DataFrame, List[Dict]]:
 
     log("MIMIC: chartevents")
     chart = extract_chart(raw, df, cache)
-    vit = chart_events_long(chart).merge(df[["stay_id", "hadm_id"]], on="stay_id")[["hadm_id", "var", "value"]]
     log("MIMIC: labevents")
-    labs = lab_events_long(extract_labs(raw, df, cache))
-    agg = aggregate_events(pd.concat([vit, labs], ignore_index=True), "hadm_id")
-    df = df.merge(agg, on="hadm_id", how="left")
-    df = df.merge(rhythm_af(chart), on="stay_id", how="left")
-    df = df.merge(chart_bmi(chart), on="stay_id", how="left").merge(omr_bmi(raw, df), on="hadm_id", how="left")
-    df["bmi"] = df.bmi_chart.combine_first(df.bmi_omr)
-    df["bmi_source"] = np.select([df.bmi_chart.notna(), df.bmi_omr.notna()], ["icu_chart", "omr"], "missing")
+    labs = extract_labs(raw, df, cache)
+    df = df.merge(tabular_features(df, chart, labs, omr_bmi(raw, df)), on="hadm_id", how="left")
 
     has_vitals = df[["hr_mean", "sbp_mean", "spo2_mean"]].notna().any(axis=1)
     df = df[has_vitals].reset_index(drop=True)

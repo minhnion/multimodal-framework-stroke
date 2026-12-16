@@ -56,7 +56,7 @@ def test_mimic_stroke_row(mimic_out):
     assert (r.gcs_eye_min, r.gcs_verbal_min, r.gcs_motor_min, r.gcs_motor_max) == (3, 4, 5, 6)
     assert (r.glucose_min, r.glucose_max, r.glucose_mean) == (140, 200, 170)
     assert r.troponin_t_max == pytest.approx(0.01)
-    assert (r.inr_max, r.pt_max, r.platelet_min, r.hemoglobin_min) == (1.2, 13, 220, 12)
+    assert (r.inr_max, r.pt_max, r.platelet_min, r.hemoglobin_min) == (1.2, 13, 100, 12)
     assert r.bmi == pytest.approx(80 / 1.8 ** 2) and r.bmi_source == "icu_chart"
     assert r.pre_icu_start == pd.Timestamp("2150-01-01 08:00:00")
     assert r.cutoff == pd.Timestamp("2150-01-02 12:00:00")
@@ -67,9 +67,10 @@ def test_mimic_stroke_text(mimic_out):
     assert r.has_clinical == 1 and r.has_radiology == 1
     assert r.clinical_text.startswith("chief complaint: right sided weakness, aphasia history of present illness:")
     assert "found to have" not in r.clinical_text and "mca infarct" not in r.clinical_text
-    assert r.rad_n_reports == 3  # CT head, CTA neck, CT addendum; chest film and late MR left out
+    assert r.rad_n_reports == 4  # CT head, CTA neck, CT addendum, second CT head; chest film and late MR left out
     rad = r.rad_text
-    assert rad.index("no hemorrhage") < rad.index("patent carotids") < rad.index("subtle hypodensity")
+    assert rad.index("no hemorrhage") < rad.index("patent carotids") < rad.index("subtle hypodensity") < \
+        rad.index("evolving left insular infarct")
     assert "clear lungs" not in rad and "acute left mca infarct" not in rad
     assert "[MASK] with right sided weakness" in rad
     assert "technique" not in rad and "mdct" not in rad and "954" not in rad

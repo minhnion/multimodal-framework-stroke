@@ -142,12 +142,30 @@ class _SortedScores:
         num = np.sum(pos_in_group * (neg_below_group + 0.5 * neg_in_group))
         return float(num / (total_pos * total_neg))
 
+    def ap(self, w: np.ndarray) -> float:
+        """Average precision (area under the precision-recall curve, step-wise) of a row weighting,
+        equal to sklearn's average_precision_score with these sample weights. Tied scores form one
+        threshold."""
+        w = w[self.order]
+        wp = np.where(self.pos, w, 0.0)
+        pos_in_group = np.bincount(self.group, weights=wp, minlength=self.n_groups)
+        all_in_group = np.bincount(self.group, weights=w, minlength=self.n_groups)
+        # thresholds from the highest score down: rows at or above each tie group
+        tp = np.cumsum(pos_in_group[::-1])
+        flagged = np.cumsum(all_in_group[::-1])
+        gain = pos_in_group[::-1]
+        if tp[-1] == 0:
+            return float("nan")
+        use = gain > 0
+        return float(np.sum(gain[use] * tp[use] / flagged[use]) / tp[-1])
+
 
 def bootstrap_auc(y: np.ndarray, probs: dict, groups: np.ndarray | None = None,
-                  n_boot: int = 2000, seed: int = 0, level: float = 0.95) -> dict:
+                  n_boot: int = 2000, seed: int = 0, level: float = 0.95, with_ap: bool = False) -> dict:
     """Percentile CI of AUC by resampling patients (clusters) with replacement. With two or more
     score sets, the same resamples are used for every set, so differences are paired.
-    Returns {name: (auc, lo, hi)} and the resampled AUCs under '_samples'.
+    Returns {name: (auc, lo, hi)} and the resampled AUCs under '_samples'. with_ap: the same for the
+    average precision (AUPRC) on the same resamples, under '_ap' and '_samples_ap'.
 
     A resample is represented by row multiplicities (how often each row's patient was drawn); the
     AUC of the resample equals the weighted AUC with those multiplicities."""
@@ -160,6 +178,7 @@ def bootstrap_auc(y: np.ndarray, probs: dict, groups: np.ndarray | None = None,
     rng = np.random.default_rng(seed)
     sorted_scores = {k: _SortedScores(y, p) for k, p in probs.items()}
     samples = {k: np.empty(n_boot) for k in probs}
+    samples_ap = {k: np.empty(n_boot) for k in probs} if with_ap else {}
     for b in range(n_boot):
         pick = rng.integers(0, n_clusters, n_clusters)
         w = np.bincount(pick, minlength=n_clusters)[cluster_of].astype(float)
@@ -167,13 +186,24 @@ def bootstrap_auc(y: np.ndarray, probs: dict, groups: np.ndarray | None = None,
         if yw[0] == 0 or yw[1] == 0:
             for k in probs:
                 samples[k][b] = np.nan
+                if with_ap:
+                    samples_ap[k][b] = np.nan
             continue
         for k, ss in sorted_scores.items():
             samples[k][b] = ss.auc(w)
+            if with_ap:
+                samples_ap[k][b] = ss.ap(w)
     alpha = (1 - level) / 2
     out = {}
     for k, p in probs.items():
         s = samples[k][~np.isnan(samples[k])]
         out[k] = (float(roc_auc_score(y, p)), float(np.quantile(s, alpha)), float(np.quantile(s, 1 - alpha)))
     out["_samples"] = samples
+    if with_ap:
+        out["_ap"] = {}
+        for k, p in probs.items():
+            s = samples_ap[k][~np.isnan(samples_ap[k])]
+            out["_ap"][k] = (float(average_precision_score(y, p)), float(np.quantile(s, alpha)),
+                             float(np.quantile(s, 1 - alpha)))
+        out["_samples_ap"] = samples_ap
     return out

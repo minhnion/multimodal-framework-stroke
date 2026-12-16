@@ -2,10 +2,12 @@
 
   python src/run.py encode --encoder bioclinicalmodernbert --variant both
   python src/run.py stage --encoder bioclinicalmodernbert --variant both [--drop]   # RAM copy for training
-  python src/run.py train --exp crossattn [--folds 0,1] [--seed 1] [--force]
+  python src/run.py train --exp crossattn [--folds 0,1] [--seed 1] [--force] [--setting S24]
   python src/run.py train --group classic      # classic, tabular_dl, text, fusion, late, all
   python src/run.py report
   python src/run.py evaluate                   # calibration, operating points, decision curves, subgroups
+  python src/run.py report --setting S24       # any command with --setting: R (default), S6, S12, S24
+  python src/run.py horizons                   # the strict settings side by side (after their reports)
   python src/run.py analyze [--what shap,attention,subgroups]
 """
 
@@ -55,21 +57,48 @@ def cmd_train(args) -> int:
         if n not in EXPERIMENTS:
             raise SystemExit(f"unknown experiment {n}; known: {', '.join(EXPERIMENTS)}")
     for n in names:
-        run_experiment(n, folds=folds, device=args.device, force=args.force, log=log, seed=args.seed)
+        run_experiment(n, folds=folds, device=args.device, force=args.force, log=log, seed=args.seed,
+                       setting=args.setting)
     return 0
 
 
+def _main_method_of_r() -> str | None:
+    """The main method chosen on validation in setting R; the strict settings compare against it."""
+    import json
+
+    from stroke_exp.config import results_dir_for
+
+    path = results_dir_for("R") / "tables" / "summary.json"
+    return json.loads(path.read_text())["selection"]["main_method"] if path.exists() else None
+
+
 def cmd_report(args) -> int:
+    from stroke_exp.config import results_dir_for
     from stroke_exp.report import write_report
 
-    write_report(log=log)
+    if args.setting == "R":
+        write_report(log=log)
+    else:
+        write_report(results_dir_for(args.setting), log=log, with_cohort=False, setting=args.setting,
+                     main_method=_main_method_of_r())
     return 0
 
 
 def cmd_evaluate(args) -> int:
+    from stroke_exp.config import SETTING_COHORTS, results_dir_for
+    from stroke_exp.data import load_cohort
     from stroke_exp.evaluation import run_clinical
 
-    run_clinical(n_boot=args.n_boot, log=log)
+    main = None if args.setting == "R" else _main_method_of_r()
+    run_clinical(results_dir_for(args.setting), n_boot=args.n_boot, log=log,
+                 cohort=load_cohort(SETTING_COHORTS[args.setting]).df, main_method=main)
+    return 0
+
+
+def cmd_horizons(args) -> int:
+    from stroke_exp.report import write_horizons
+
+    write_horizons(log=log)
     return 0
 
 
@@ -97,20 +126,24 @@ def main(argv=None) -> int:
     t.add_argument("--device", default="cuda")
     t.add_argument("--force", action="store_true")
     t.add_argument("--seed", type=int, default=0, help="0 = the original run; s > 0 = repeat with another seed")
+    t.add_argument("--setting", default="R", help="R (default), S6, S12 or S24")
     sg = sub.add_parser("stage", help="copy a text store to RAM (or --drop the copy)")
     sg.add_argument("--encoder", required=True)
     sg.add_argument("--variant", default="both")
     sg.add_argument("--cohorts", default="mimic_stroke,eicu_stroke")
     sg.add_argument("--drop", action="store_true")
-    sub.add_parser("report")
+    rp = sub.add_parser("report")
+    rp.add_argument("--setting", default="R")
     ev = sub.add_parser("evaluate", help="E4/E8 from saved predictions (CPU)")
     ev.add_argument("--n-boot", type=int, default=500)
+    ev.add_argument("--setting", default="R")
+    sub.add_parser("horizons", help="R and the strict settings side by side")
     a = sub.add_parser("analyze")
     a.add_argument("--what", default="subgroups,shap,attention")
     a.add_argument("--device", default="cuda")
     args = p.parse_args(argv)
     return {"encode": cmd_encode, "stage": cmd_stage, "train": cmd_train, "report": cmd_report,
-            "evaluate": cmd_evaluate, "analyze": cmd_analyze}[args.cmd](args)
+            "evaluate": cmd_evaluate, "horizons": cmd_horizons, "analyze": cmd_analyze}[args.cmd](args)
 
 
 if __name__ == "__main__":

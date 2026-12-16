@@ -181,6 +181,11 @@ def test_report_combines_seeds(tmp_path):
     assert t["n_pairs"] == 3 and t["p"] == pytest.approx(max(ps))
     assert t["diff"] == pytest.approx(auc - roc_auc_score(pooled_cb.y, pooled_cb.prob))
     assert t["ci"][0] <= t["diff"] <= t["ci"][1]
+    from sklearn.metrics import average_precision_score
+    ap = np.mean([average_precision_score(f.y, f.prob) for f in pooled.values()])
+    assert summ["mimic"]["strokeformer"]["pooled_auprc"][0] == pytest.approx(ap)
+    assert t["diff_auprc"] == pytest.approx(ap - average_precision_score(pooled_cb.y, pooled_cb.prob))
+    assert t["ci_auprc"][0] <= t["diff_auprc"] <= t["ci_auprc"][1]
     # selection averages validation AUC over all runs
     _, table = report.select(preds, ["strokeformer", "catboost"])
     vm = report.fold_metrics(preds["strokeformer"], "val")

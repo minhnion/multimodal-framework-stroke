@@ -1,0 +1,89 @@
+{
+  "experiment": "text_bioclinicalmodernbert",
+  "fold": 4,
+  "seed": 2,
+  "threshold": 0.9819911122322083,
+  "val": {
+    "auc": 0.831004757797981,
+    "auprc": 0.657948165234105,
+    "f1": 0.690423162583519,
+    "recall": 0.5646630236794171,
+    "precision": 0.8882521489971347,
+    "specificity": 0.993409935789118,
+    "accuracy": 0.9570125251275707,
+    "brier": 0.04925283011664263,
+    "threshold": 0.9819911122322083,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.798780222094583,
+    "auprc": 0.5893199296272119,
+    "f1": 0.6206896551724137,
+    "recall": 0.49773345421577514,
+    "precision": 0.8243243243243243,
+    "specificity": 0.9902198445206052,
+    "accuracy": 0.9486453390479106,
+    "brier": 0.05364169671629811,
+    "threshold": 0.9819911122322083,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": null,
+  "spec": {
+    "name": "text_bioclinicalmodernbert",
+    "display": "BioClinicalModernBERT",
+    "modality": "Text",
+    "family": "text_nn",
+    "model": "textonly",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.6487566688406667,
+      "val_loss": 0.5055060123151175,
+      "val_auc": 0.8153524704045759,
+      "seconds": 79.8
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6369207011377112,
+      "val_loss": 0.602642875012095,
+      "val_auc": 0.831004757797981,
+      "seconds": 79.3
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6171245650570715,
+      "val_loss": 0.6982586254854374,
+      "val_auc": 0.8220844252138052,
+      "seconds": 79.6
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.6180275502829992,
+      "val_loss": 0.570593574264788,
+      "val_auc": 0.8148890944917516,
+      "seconds": 70.2
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.6160492297804443,
+      "val_loss": 0.5603707778028936,
+      "val_auc": 0.8297086595124257,
+      "seconds": 81.2
+    }
+  ],
+  "best_epoch": 2,
+  "best_val_auc": 0.831004757797981,
+  "selected_on": "val_auc",
+  "n_params": 592385,
+  "alpha": [
+    5.954037912230589,
+    0.5458375984954889
+  ],
+  "seconds": 422.8
+}

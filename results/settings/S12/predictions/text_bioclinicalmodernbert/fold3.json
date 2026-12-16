@@ -1,0 +1,82 @@
+{
+  "experiment": "text_bioclinicalmodernbert",
+  "fold": 3,
+  "seed": 0,
+  "threshold": 0.5053104162216187,
+  "val": {
+    "auc": 0.85073982108745,
+    "auprc": 0.6485373864768764,
+    "f1": 0.6901270772238515,
+    "recall": 0.6383363471971067,
+    "precision": 0.7510638297872341,
+    "specificity": 0.9805970149253731,
+    "accuracy": 0.9518456630715479,
+    "brier": 0.05082417327759735,
+    "threshold": 0.5053104162216187,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.8410678210678211,
+    "auprc": 0.6480972705348426,
+    "f1": 0.6728606356968215,
+    "recall": 0.6254545454545455,
+    "precision": 0.728042328042328,
+    "specificity": 0.9784160577811372,
+    "accuracy": 0.948566156684862,
+    "brier": 0.052653097985916414,
+    "threshold": 0.5053104162216187,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "text_bioclinicalmodernbert",
+    "display": "BioClinicalModernBERT",
+    "modality": "Text",
+    "family": "text_nn",
+    "model": "textonly",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.615671879524737,
+      "val_loss": 0.46859441110537475,
+      "val_auc": 0.85073982108745,
+      "seconds": 106.9
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.5864565563433616,
+      "val_loss": 0.5169825339181959,
+      "val_auc": 0.8365713625963014,
+      "seconds": 106.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.5812147701998633,
+      "val_loss": 0.542146516788129,
+      "val_auc": 0.845006432574919,
+      "seconds": 99.4
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.582149487934319,
+      "val_loss": 0.6236135977168006,
+      "val_auc": 0.842549458854012,
+      "seconds": 95.6
+    }
+  ],
+  "best_epoch": 1,
+  "best_val_auc": 0.85073982108745,
+  "selected_on": "val_auc",
+  "n_params": 592385,
+  "alpha": [
+    5.948181818181818,
+    0.5458868680126815
+  ],
+  "seconds": 446.1
+}

@@ -10,6 +10,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 TEXT_CACHE_DIR = REPO_ROOT / "data" / "text_cache"
 RESULTS_DIR = REPO_ROOT / "results"
+# Prediction settings (specs/03-paper-experiments.md): R is the retrospective cohort; S<h> is the strict
+# view at T0 + h (data-builder views.py). Every setting has the same rows and folds.
+SETTING_COHORTS = {"R": "mimic_stroke", "S6": "mimic_strict6", "S12": "mimic_strict12", "S24": "mimic_strict24"}
+HORIZON_SETTINGS = ("S6", "S12", "S24")
+
+
+def results_dir_for(setting: str) -> Path:
+    """R keeps the top-level results folder; a strict setting writes to results/settings/<setting>."""
+    if setting not in SETTING_COHORTS:
+        raise ValueError(f"unknown setting {setting}; known: {', '.join(SETTING_COHORTS)}")
+    return RESULTS_DIR if setting == "R" else RESULTS_DIR / "settings" / setting
 HF_HOME = REPO_ROOT / "data" / "hf_cache"
 # Official Strokeformer code and pre-trained transformer blocks (Cao et al. 2025), used unchanged
 STROKEFORMER_DIR = REPO_ROOT / "third_party" / "Strokeformer"

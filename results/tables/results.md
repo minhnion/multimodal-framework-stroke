@@ -1,6 +1,6 @@
 # Results (MIMIC-IV)
 
-A run is one (seed, test fold) pair. Test metrics: mean ± sd over all runs at the F1-optimal threshold of each run's validation rows. Pooled AUC: AUC of each seed's out-of-fold test predictions, each run's scores first recalibrated (Platt) on its own validation rows so that the folds share one scale (this changes no fold's AUC), averaged over seeds; 95% CI from 2000 patient-level bootstrap resamples of that average. Val AUC: mean ± sd over runs on the validation rows, the only basis of model selection (ties within 0.002 broken by validation AUPRC). Comparisons on the pooled test predictions: the paired bootstrap 95% CI of the AUC difference, and the largest DeLong p over seed pairs. Text encoders are frozen; the Strokeformer is the official model and checkpoint with its pre-trained blocks frozen. Classical and rule baselines are deterministic and have one seed.
+A run is one (seed, test fold) pair. Test metrics: mean ± sd over all runs at the F1-optimal threshold of each run's validation rows. Pooled AUC: AUC of each seed's out-of-fold test predictions, each run's scores first recalibrated (Platt) on its own validation rows so that the folds share one scale (this changes no fold's AUC), averaged over seeds; 95% CI from 2000 patient-level bootstrap resamples of that average. Val AUC: mean ± sd over runs on the validation rows, the only basis of model selection (ties within 0.002 broken by validation AUPRC). Comparisons on the pooled test predictions: the paired bootstrap 95% CI of the AUC difference, the largest DeLong p over seed pairs, and the paired bootstrap 95% CI of the difference in pooled AUPRC (average precision; same resamples, recalibrated scores, seed average). Text encoders are frozen; the Strokeformer is the official model and checkpoint with its pre-trained blocks frozen. Classical and rule baselines are deterministic and have one seed.
 
 ## Table 1. Cohorts
 
@@ -83,15 +83,40 @@ Late fusion weights (chosen per fold on validation AUC):
 
 ### Key comparisons (pooled test)
 
-| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p (max over seed pairs) |
+| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p (max over seed pairs) | AUPRC A | AUPRC B | ΔAUPRC (A − B), 95% CI |
+|---|---|---|---|---|---|---|---|---|---|
+| Main method vs text only | MM-Trans (early fusion) | BioClinicalModernBERT | 0.9491 | 0.9408 | +0.0083 (+0.0062 to +0.0106) | <0.001 | 0.8274 | 0.8218 | +0.0056 (+0.0019 to +0.0089) |
+| Main method vs best tabular model (validation) | MM-Trans (early fusion) | CatBoost | 0.9491 | 0.8344 | +0.1147 (+0.1095 to +0.1198) | <0.001 | 0.8274 | 0.3993 | +0.4281 (+0.4142 to +0.4414) |
+| Main method vs best classical text + tabular model (validation) | MM-Trans (early fusion) | TF-IDF + tabular, logistic regression | 0.9491 | 0.9480 | +0.0012 (-0.0008 to +0.0033) | 0.977 | 0.8274 | 0.8161 | +0.0113 (+0.0062 to +0.0162) |
+| Best joint fusion vs best late fusion (validation) | MM-Trans (early fusion) | Late fusion (CatBoost + BioClinicalModernBERT) | 0.9491 | 0.9419 | +0.0072 (+0.0053 to +0.0093) | 0.001 | 0.8274 | 0.8197 | +0.0077 (+0.0040 to +0.0114) |
+| Best late fusion vs text only | Late fusion (CatBoost + BioClinicalModernBERT) | BioClinicalModernBERT | 0.9419 | 0.9408 | +0.0011 (+0.0000 to +0.0022) | 0.364 | 0.8197 | 0.8218 | -0.0022 (-0.0042 to -0.0001) |
+| Deep text encoder vs TF-IDF (text only) | BioClinicalModernBERT | TF-IDF + logistic regression | 0.9408 | 0.9435 | -0.0027 (-0.0051 to -0.0003) | 0.351 | 0.8218 | 0.8142 | +0.0076 (+0.0025 to +0.0124) |
+| CatBoost with text-availability flags vs CatBoost | CatBoost + text-availability flags | CatBoost | 0.8886 | 0.8344 | +0.0542 (+0.0502 to +0.0580) | <0.001 | 0.4942 | 0.3993 | +0.0949 (+0.0869 to +0.1029) |
+
+## Table 5. Text streams (E5)
+
+One stream at a time: the other stream is replaced by its placeholder, as for a row without it. Same encoder, rows, folds and seeds as the models with both streams.
+
+| Modality | Model | Seeds | AUC | Pooled AUC (95% CI) | AUPRC | F1 | Recall | Precision | Accuracy | Specificity | Val AUC | Trainable params | DeLong p vs MM-Trans (early fusion) | ΔAUC (MM-Trans (early fusion) − row), 95% CI |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Text | BioClinicalModernBERT | 3 | 0.9424 ± 0.0058 | 0.9408 (0.9369-0.9450) | 0.8279 ± 0.0152 | 0.7924 ± 0.0166 | 0.7327 ± 0.0238 | 0.8632 ± 0.0174 | 0.9677 ± 0.0024 | 0.9893 ± 0.0016 | 0.9414 ± 0.0061 | 592k | <0.001 | +0.0062 to +0.0106 |
+| Text | BioClinicalModernBERT, clinical text only | 3 | 0.9216 ± 0.0037 | 0.9203 (0.9156-0.9250) | 0.7599 ± 0.0148 | 0.7319 ± 0.0143 | 0.6663 ± 0.0281 | 0.8134 ± 0.0241 | 0.9589 ± 0.0021 | 0.9858 ± 0.0026 | 0.9187 ± 0.0051 | 592k | <0.001 | +0.0255 to +0.0323 |
+| Text | BioClinicalModernBERT, radiology text only | 3 | 0.8921 ± 0.0061 | 0.8909 (0.8849-0.8974) | 0.7678 ± 0.0093 | 0.7673 ± 0.0122 | 0.6983 ± 0.0217 | 0.8524 ± 0.0180 | 0.9644 ± 0.0017 | 0.9888 ± 0.0018 | 0.8915 ± 0.0081 | 592k | <0.001 | +0.0535 to +0.0630 |
+| Tab + Text | Cross-attention fusion (paper) | 3 | 0.9499 ± 0.0024 | 0.9491 (0.9457-0.9527) | 0.8321 ± 0.0098 | 0.7961 ± 0.0105 | 0.7473 ± 0.0202 | 0.8527 ± 0.0246 | 0.9678 ± 0.0021 | 0.9880 ± 0.0028 | 0.9494 ± 0.0038 | 1.81M | 0.748 | -0.0012 to +0.0011 |
+| Tab + Text | Cross-attention fusion (paper), clinical text only | 3 | 0.9327 ± 0.0029 | 0.9321 (0.9280-0.9364) | 0.7748 ± 0.0104 | 0.7368 ± 0.0136 | 0.6807 ± 0.0250 | 0.8044 ± 0.0230 | 0.9591 ± 0.0021 | 0.9847 ± 0.0025 | 0.9323 ± 0.0043 | 1.81M | <0.001 | +0.0144 to +0.0195 |
+| Tab + Text | Cross-attention fusion (paper), radiology text only | 3 | 0.9260 ± 0.0024 | 0.9249 (0.9203-0.9297) | 0.7956 ± 0.0092 | 0.7728 ± 0.0114 | 0.6980 ± 0.0236 | 0.8667 ± 0.0198 | 0.9655 ± 0.0014 | 0.9901 ± 0.0019 | 0.9254 ± 0.0067 | 1.81M | <0.001 | +0.0210 to +0.0273 |
+| Tab + Text | **MM-Trans (early fusion)** | 3 | 0.9505 ± 0.0015 | 0.9491 (0.9456-0.9528) | 0.8358 ± 0.0094 | 0.7971 ± 0.0111 | 0.7459 ± 0.0185 | 0.8564 ± 0.0180 | 0.9680 ± 0.0018 | 0.9885 ± 0.0018 | 0.9502 ± 0.0038 | 3.11M | reference | - |
+| Tab + Text | MM-Trans (early fusion), clinical text only | 3 | 0.9330 ± 0.0031 | 0.9311 (0.9270-0.9353) | 0.7766 ± 0.0090 | 0.7345 ± 0.0118 | 0.6736 ± 0.0241 | 0.8091 ± 0.0260 | 0.9590 ± 0.0019 | 0.9853 ± 0.0027 | 0.9318 ± 0.0040 | 3.11M | <0.001 | +0.0156 to +0.0206 |
+| Tab + Text | MM-Trans (early fusion), radiology text only | 3 | 0.9257 ± 0.0028 | 0.9247 (0.9199-0.9293) | 0.7977 ± 0.0071 | 0.7733 ± 0.0101 | 0.6975 ± 0.0187 | 0.8682 ± 0.0169 | 0.9656 ± 0.0014 | 0.9902 ± 0.0016 | 0.9265 ± 0.0056 | 3.11M | <0.001 | +0.0214 to +0.0276 |
+
+| Model | Both vs | AUC both | AUC single | ΔAUC (both − single), 95% CI | DeLong p | ΔAUPRC (both − single), 95% CI |
 |---|---|---|---|---|---|---|
-| Main method vs text only | MM-Trans (early fusion) | BioClinicalModernBERT | 0.9491 | 0.9408 | +0.0083 (+0.0062 to +0.0106) | <0.001 |
-| Main method vs best tabular model (validation) | MM-Trans (early fusion) | CatBoost | 0.9491 | 0.8344 | +0.1147 (+0.1095 to +0.1198) | <0.001 |
-| Main method vs best classical text + tabular model (validation) | MM-Trans (early fusion) | TF-IDF + tabular, logistic regression | 0.9491 | 0.9480 | +0.0012 (-0.0008 to +0.0033) | 0.977 |
-| Best joint fusion vs best late fusion (validation) | MM-Trans (early fusion) | Late fusion (CatBoost + BioClinicalModernBERT) | 0.9491 | 0.9419 | +0.0072 (+0.0053 to +0.0093) | 0.001 |
-| Best late fusion vs text only | Late fusion (CatBoost + BioClinicalModernBERT) | BioClinicalModernBERT | 0.9419 | 0.9408 | +0.0011 (+0.0000 to +0.0022) | 0.364 |
-| Deep text encoder vs TF-IDF (text only) | BioClinicalModernBERT | TF-IDF + logistic regression | 0.9408 | 0.9435 | -0.0027 (-0.0051 to -0.0003) | 0.351 |
-| CatBoost with text-availability flags vs CatBoost | CatBoost + text-availability flags | CatBoost | 0.8886 | 0.8344 | +0.0542 (+0.0502 to +0.0580) | <0.001 |
+| BioClinicalModernBERT | clinical only | 0.9408 | 0.9203 | +0.0205 (+0.0175 to +0.0235) | <0.001 | +0.0667 (+0.0598 to +0.0737) |
+| BioClinicalModernBERT | radiology only | 0.9408 | 0.8909 | +0.0499 (+0.0454 to +0.0546) | <0.001 | +0.0527 (+0.0461 to +0.0594) |
+| Cross-attention fusion (paper) | clinical only | 0.9491 | 0.9321 | +0.0170 (+0.0144 to +0.0196) | <0.001 | +0.0581 (+0.0516 to +0.0647) |
+| Cross-attention fusion (paper) | radiology only | 0.9491 | 0.9249 | +0.0242 (+0.0210 to +0.0272) | <0.001 | +0.0363 (+0.0309 to +0.0419) |
+| MM-Trans (early fusion) | clinical only | 0.9491 | 0.9311 | +0.0180 (+0.0156 to +0.0206) | <0.001 | +0.0623 (+0.0561 to +0.0690) |
+| MM-Trans (early fusion) | radiology only | 0.9491 | 0.9247 | +0.0244 (+0.0214 to +0.0276) | <0.001 | +0.0357 (+0.0299 to +0.0417) |
 
 ## All finished models
 
@@ -122,3 +147,9 @@ Late fusion weights (chosen per fold on validation AUC):
 | Tab + Text | Cross-attention fusion (paper) | 3 | 0.9499 ± 0.0024 | 0.9491 (0.9457-0.9527) | 0.8321 ± 0.0098 | 0.7961 ± 0.0105 | 0.7473 ± 0.0202 | 0.8527 ± 0.0246 | 0.9678 ± 0.0021 | 0.9880 ± 0.0028 | 0.9494 ± 0.0038 | 1.81M |
 | Tab + Text | MedFuse-style fusion (adapted) | 3 | 0.9444 ± 0.0021 | 0.9431 (0.9397-0.9471) | 0.7865 ± 0.0145 | 0.7387 ± 0.0107 | 0.7084 ± 0.0277 | 0.7737 ± 0.0300 | 0.9578 ± 0.0023 | 0.9807 ± 0.0039 | 0.9438 ± 0.0043 | 2.20M |
 | Tab + Text | MM-Trans (early fusion) | 3 | 0.9505 ± 0.0015 | 0.9491 (0.9456-0.9528) | 0.8358 ± 0.0094 | 0.7971 ± 0.0111 | 0.7459 ± 0.0185 | 0.8564 ± 0.0180 | 0.9680 ± 0.0018 | 0.9885 ± 0.0018 | 0.9502 ± 0.0038 | 3.11M |
+| Text | BioClinicalModernBERT, clinical text only | 3 | 0.9216 ± 0.0037 | 0.9203 (0.9156-0.9250) | 0.7599 ± 0.0148 | 0.7319 ± 0.0143 | 0.6663 ± 0.0281 | 0.8134 ± 0.0241 | 0.9589 ± 0.0021 | 0.9858 ± 0.0026 | 0.9187 ± 0.0051 | 592k |
+| Text | BioClinicalModernBERT, radiology text only | 3 | 0.8921 ± 0.0061 | 0.8909 (0.8849-0.8974) | 0.7678 ± 0.0093 | 0.7673 ± 0.0122 | 0.6983 ± 0.0217 | 0.8524 ± 0.0180 | 0.9644 ± 0.0017 | 0.9888 ± 0.0018 | 0.8915 ± 0.0081 | 592k |
+| Tab + Text | Cross-attention fusion (paper), clinical text only | 3 | 0.9327 ± 0.0029 | 0.9321 (0.9280-0.9364) | 0.7748 ± 0.0104 | 0.7368 ± 0.0136 | 0.6807 ± 0.0250 | 0.8044 ± 0.0230 | 0.9591 ± 0.0021 | 0.9847 ± 0.0025 | 0.9323 ± 0.0043 | 1.81M |
+| Tab + Text | Cross-attention fusion (paper), radiology text only | 3 | 0.9260 ± 0.0024 | 0.9249 (0.9203-0.9297) | 0.7956 ± 0.0092 | 0.7728 ± 0.0114 | 0.6980 ± 0.0236 | 0.8667 ± 0.0198 | 0.9655 ± 0.0014 | 0.9901 ± 0.0019 | 0.9254 ± 0.0067 | 1.81M |
+| Tab + Text | MM-Trans (early fusion), clinical text only | 3 | 0.9330 ± 0.0031 | 0.9311 (0.9270-0.9353) | 0.7766 ± 0.0090 | 0.7345 ± 0.0118 | 0.6736 ± 0.0241 | 0.8091 ± 0.0260 | 0.9590 ± 0.0019 | 0.9853 ± 0.0027 | 0.9318 ± 0.0040 | 3.11M |
+| Tab + Text | MM-Trans (early fusion), radiology text only | 3 | 0.9257 ± 0.0028 | 0.9247 (0.9199-0.9293) | 0.7977 ± 0.0071 | 0.7733 ± 0.0101 | 0.6975 ± 0.0187 | 0.8682 ± 0.0169 | 0.9656 ± 0.0014 | 0.9902 ± 0.0016 | 0.9265 ± 0.0056 | 3.11M |

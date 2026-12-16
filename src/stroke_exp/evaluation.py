@@ -215,8 +215,10 @@ def subgroup_metrics(tests: pd.DataFrame, masks: dict[str, np.ndarray], n_boot: 
 
 
 # Report -------------------------------------------------------------------------------------------
-def _key_models(preds: dict) -> list[str]:
+def _key_models(preds: dict, main_method: str | None = None) -> list[str]:
     chosen, _ = report.select(preds, report.FUSION_CANDIDATES)
+    if main_method is not None and main_method in preds:
+        chosen = main_method
     best_late, _ = report.select(preds, GROUPS["late"])
     best_cmm, _ = report.select(preds, report.CLASSIC_MULTIMODAL)
     best_tab, _ = report.select(preds, report.TABULAR)
@@ -290,7 +292,7 @@ def _forest(results: Path, key: list[str], sub: dict) -> None:
 
 
 def run_clinical(results: Path = RESULTS_DIR, n_boot: int = 500, log=print, cohort: pd.DataFrame | None = None,
-                 names: list[str] | None = None) -> str:
+                 names: list[str] | None = None, main_method: str | None = None) -> str:
     """E4 and E8 for the finished Table 2 models. Writes results/tables/{calibration,fairness}.md and
     the figures calibration.png, decision_curve.png and forest_auc.png."""
     from .data import load_cohort
@@ -304,7 +306,7 @@ def run_clinical(results: Path = RESULTS_DIR, n_boot: int = 500, log=print, coho
         tests[n], ops[n] = run_table(preds[n])
         cal[n] = calibration_summary(tests[n])
         curves[n] = dca_curves(tests[n])
-    key = [n for n in _key_models(preds) if n in names]
+    key = [n for n in _key_models(preds, main_method) if n in names]
     y_all = np.array([])
     if tests:
         t0 = next(iter(tests.values()))

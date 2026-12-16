@@ -1,0 +1,161 @@
+{
+  "experiment": "catboost_tfidf",
+  "fold": 3,
+  "seed": 0,
+  "threshold": 0.7341221835226587,
+  "val": {
+    "auc": 0.9167129991993018,
+    "auprc": 0.7129738251097666,
+    "f1": 0.673058485139022,
+    "recall": 0.6347197106690777,
+    "precision": 0.7163265306122449,
+    "specificity": 0.9769485903814262,
+    "accuracy": 0.9481999088561446,
+    "brier": 0.07737264598478177,
+    "threshold": 0.7341221835226587,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.8949409438298327,
+    "auprc": 0.687352924907386,
+    "f1": 0.6481036965914546,
+    "recall": 0.6136363636363636,
+    "precision": 0.6866734486266531,
+    "specificity": 0.974132863021752,
+    "accuracy": 0.9436457292227263,
+    "brier": 0.08127437383143651,
+    "threshold": 0.7341221835226587,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "catboost_tfidf",
+    "display": "CatBoost, tabular + TF-IDF SVD",
+    "modality": "Tab + Text",
+    "family": "classic_text",
+    "model": "catboost_tfidf",
+    "encoder": "",
+    "variant": "both",
+    "members": []
+  },
+  "vocabulary": 43552,
+  "svd_explained_variance": 0.6554045677185059,
+  "params": {
+    "depth": 8,
+    "learning_rate": 0.03,
+    "l2_leaf_reg": 10
+  },
+  "grid": [
+    {
+      "params": {
+        "depth": 4,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9125088841506751,
+      "seconds": 15.4
+    },
+    {
+      "params": {
+        "depth": 4,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9140581000962638,
+      "seconds": 17.5
+    },
+    {
+      "params": {
+        "depth": 4,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9111836837512255,
+      "seconds": 8.2
+    },
+    {
+      "params": {
+        "depth": 4,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9118452343466513,
+      "seconds": 6.8
+    },
+    {
+      "params": {
+        "depth": 6,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9138430811584033,
+      "seconds": 16.7
+    },
+    {
+      "params": {
+        "depth": 6,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9138058951775181,
+      "seconds": 17.0
+    },
+    {
+      "params": {
+        "depth": 6,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9122431843195113,
+      "seconds": 7.9
+    },
+    {
+      "params": {
+        "depth": 6,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9130906648193631,
+      "seconds": 7.9
+    },
+    {
+      "params": {
+        "depth": 8,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9154984570816802,
+      "seconds": 37.0
+    },
+    {
+      "params": {
+        "depth": 8,
+        "learning_rate": 0.03,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9167129991993018,
+      "seconds": 42.1
+    },
+    {
+      "params": {
+        "depth": 8,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 3
+      },
+      "val_auc": 0.9123235540201344,
+      "seconds": 19.6
+    },
+    {
+      "params": {
+        "depth": 8,
+        "learning_rate": 0.1,
+        "l2_leaf_reg": 10
+      },
+      "val_auc": 0.9138112931424853,
+      "seconds": 18.2
+    }
+  ],
+  "seconds": 242.5
+}

@@ -65,6 +65,35 @@ def load_folds(cohort: Cohort, processed_dir: Path = PROCESSED_DIR) -> list[Fold
     return folds
 
 
+def load_temporal_split(cohort: Cohort, processed_dir: Path = PROCESSED_DIR) -> Fold:
+    """The temporal split of specs/03 E7 (splits_temporal.json, written by `build.py views`): train
+    and validation rows from the earlier anchor-year groups, test rows from the last one."""
+    splits = json.loads((Path(processed_dir) / cohort.name / "splits_temporal.json").read_text())
+    if splits.get("kind") != "temporal" or list(splits["folds"]) != ["0"]:
+        raise ValueError("not a temporal split file")
+    pos = pd.Series(np.arange(len(cohort.df)), index=cohort.df[cohort.id_col])
+    part = splits["folds"]["0"]
+    fold = Fold(0, *(pos.loc[part[p]].to_numpy() for p in ("train", "val", "test")))
+    check_temporal(cohort, fold, splits["test_periods"])
+    return fold
+
+
+def check_temporal(cohort: Cohort, fold: Fold, test_periods: list[str]) -> None:
+    """Disjoint parts covering every row, the test part is exactly the test periods, no patient in
+    two parts."""
+    n = len(cohort.df)
+    parts = [set(fold.train), set(fold.val), set(fold.test)]
+    if sum(map(len, parts)) != n or len(set().union(*parts)) != n:
+        raise ValueError("temporal split: parts overlap or miss rows")
+    in_test = cohort.df["anchor_year_group"].isin(test_periods).to_numpy()
+    if set(np.where(in_test)[0]) != parts[2]:
+        raise ValueError("temporal split: the test part is not the test periods")
+    g = cohort.groups
+    pg = [set(g[fold.train]), set(g[fold.val]), set(g[fold.test])]
+    if pg[0] & pg[1] or pg[0] & pg[2] or pg[1] & pg[2]:
+        raise ValueError("temporal split: a patient is in two parts")
+
+
 def check_folds(cohort: Cohort, folds: list[Fold]) -> None:
     """Disjoint parts, every row tested once, no patient in two parts of one fold."""
     n = len(cohort.df)

@@ -22,7 +22,7 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 from . import classic, textbase
-from .config import ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, PREDICT_EICU, RESULTS_DIR, SEED, SETTINGS
+from .config import ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, PREDICT_EICU, SEED, SETTING_COHORTS, SETTINGS, results_dir_for
 from .data import Cohort, Fold, TabularPreprocessor, class_weights, load_cohort, load_folds
 from .metrics import best_f1_threshold, binary_metrics
 from .models import FUSION_MODELS, TabTransformer, TabularModel, TextOnlyModel
@@ -42,6 +42,8 @@ class Exp:
     variant: str = "both"
     members: tuple = ()  # late fusion: (tabular model, text model)
 
+
+TEXT_STREAMS = ("clinical", "radiology")  # E5 store variants
 
 _EXPS = [
     Exp("lr", "Logistic Regression", "Tabular", "classic", "lr"),
@@ -69,6 +71,12 @@ _EXPS = [
     Exp("crossattn", "Cross-attention fusion (paper)", "Tab + Text", "fusion_nn", "crossattn", MAIN_ENCODER),
     Exp("medfuse", "MedFuse-style fusion (adapted)", "Tab + Text", "fusion_nn", "medfuse", MAIN_ENCODER),
     Exp("mmtrans", "MM-Trans (early fusion)", "Tab + Text", "fusion_nn", "mmtrans", MAIN_ENCODER),
+    # E5 (specs/03): one text stream only, the other set to its placeholder (stores "clinical", "radiology")
+    *[Exp(f"text_{MAIN_ENCODER}_{v}", f"{ENCODERS[MAIN_ENCODER].name}, {v} text only", "Text", "text_nn", "textonly",
+          MAIN_ENCODER, variant=v) for v in TEXT_STREAMS],
+    *[Exp(f"{m}_{v}", f"{d}, {v} text only", "Tab + Text", "fusion_nn", m, MAIN_ENCODER, variant=v)
+      for m, d in (("crossattn", "Cross-attention fusion (paper)"), ("mmtrans", "MM-Trans (early fusion)"))
+      for v in TEXT_STREAMS],
 ]
 EXPERIMENTS = {e.name: e for e in _EXPS}
 GROUPS = {
@@ -79,31 +87,34 @@ GROUPS = {
     "late": [f"late_strokeformer_{MAIN_ENCODER}", f"late_catboost_{MAIN_ENCODER}"],
     "shortcut": ["flag_radiology", "catboost_flags"],
     "classic_text": ["tfidf_lr", "tfidf_tab_lr", "catboost_tfidf"],
+    "streams": [f"{m}_{v}" for m in (f"text_{MAIN_ENCODER}", "crossattn", "mmtrans") for v in TEXT_STREAMS],
 }
-GROUPS["all"] = [n for g in ("classic", "shortcut", "classic_text", "tabular_dl", "text", "fusion", "late")
+GROUPS["all"] = [n for g in ("classic", "shortcut", "classic_text", "tabular_dl", "text", "fusion", "late", "streams")
                  for n in GROUPS[g]]
 
 
 # Shared state ----------------------------------------------------------------------------------
 class Context:
-    """Cohorts and folds, loaded once per process."""
+    """Cohorts and folds of one setting (R or a strict view), loaded once per process. `mimic` is the
+    setting's MIMIC cohort; results go to the setting's own folder."""
 
-    _instance = None
+    _instances: dict = {}
 
-    def __init__(self, processed_dir=None, results_dir: Path = RESULTS_DIR, text_root=None):
+    def __init__(self, processed_dir=None, results_dir: Path | None = None, text_root=None, setting: str = "R"):
         kw = {} if processed_dir is None else {"processed_dir": processed_dir}
-        self.mimic: Cohort = load_cohort("mimic_stroke", **kw)
+        self.setting = setting
+        self.mimic: Cohort = load_cohort(SETTING_COHORTS[setting], **kw)
         self.eicu: Cohort = load_cohort("eicu_stroke", **kw)
         self.folds: list[Fold] = load_folds(self.mimic, **kw)
-        self.results = Path(results_dir)
+        self.results = Path(results_dir) if results_dir is not None else results_dir_for(setting)
         self.text_root = text_root
         self._stores: dict = {}
 
     @classmethod
-    def get(cls) -> "Context":
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+    def get(cls, setting: str = "R") -> "Context":
+        if setting not in cls._instances:
+            cls._instances[setting] = cls(setting=setting)
+        return cls._instances[setting]
 
     def store(self, encoder: str, variant: str, cohort: Cohort) -> TokenStore:
         key = (encoder, variant, cohort.name)
@@ -353,11 +364,13 @@ SINGLE_SEED_FAMILIES = ("classic", "classic_text", "rule")
 
 
 def run_experiment(name: str, folds: list[int] | None = None, device: str = "cuda", force: bool = False,
-                   ctx: Context | None = None, log=print, seed: int = 0) -> list[dict]:
+                   ctx: Context | None = None, log=print, seed: int = 0, setting: str = "R") -> list[dict]:
     exp = EXPERIMENTS[name]
     if seed and exp.family in SINGLE_SEED_FAMILIES:
         raise ValueError(f"{name}: the {exp.family} family is run with seed 0 only")
-    ctx = ctx or Context.get()
+    ctx = ctx or Context.get(setting)
+    if ctx.setting != setting:
+        raise ValueError(f"context is setting {ctx.setting}, asked for {setting}")
     out = []
     for fold in ctx.folds:
         if folds is not None and fold.k not in folds:

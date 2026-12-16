@@ -68,3 +68,28 @@ def make_splits(
             "test": ids[test_idx].tolist(),
         }
     return pd.Series(fold, index=df.index, name="fold"), splits
+
+
+def temporal_split(
+    df: pd.DataFrame,
+    id_col: str,
+    label_col: str,
+    group_col: str,
+    period_col: str,
+    test_periods,
+    val_fraction: float = VAL_FRACTION,
+    seed: int = SPLIT_SEED,
+) -> dict:
+    """One split: test = rows whose period is in test_periods; validation = about val_fraction of the
+    other rows, grouped by patient and stratified like the CV folds; train = the rest. A patient must
+    not have rows on both sides of the time boundary (MIMIC's anchor-year group is per patient)."""
+    test = df[period_col].isin(list(test_periods)).to_numpy()
+    groups = df[group_col].to_numpy()
+    if set(groups[test]) & set(groups[~test]):
+        raise ValueError("a patient has rows on both sides of the time boundary")
+    pool = np.where(~test)[0]
+    n_inner = max(2, int(round(1.0 / val_fraction)))
+    inner = _patient_folds(df[label_col].to_numpy()[pool], groups[pool], n_inner, seed)
+    ids = df[id_col].to_numpy()
+    return {"train": ids[pool[inner != 0]].tolist(), "val": ids[pool[inner == 0]].tolist(),
+            "test": ids[np.where(test)[0]].tolist()}

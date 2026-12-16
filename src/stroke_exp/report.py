@@ -27,7 +27,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .config import CI_LEVEL, ENCODERS, MAIN_ENCODER, N_BOOTSTRAP, PREDICT_EICU, RESULTS_DIR, SEED, SELECTION_TIE
+from .config import (CI_LEVEL, ENCODERS, HORIZON_SETTINGS, MAIN_ENCODER, N_BOOTSTRAP, PREDICT_EICU, RESULTS_DIR, SEED,
+                     SELECTION_TIE)
 from sklearn.metrics import roc_auc_score
 
 from .metrics import Platt, binary_metrics, bootstrap_auc, delong_test
@@ -47,6 +48,8 @@ TABLE2 = TABULAR + SHORTCUTS + CLASSIC_TEXT + [TEXT_MAIN] + CLASSIC_MULTIMODAL +
 ENCODER_CANDIDATES = [f"text_{k}" for k in ENCODERS]
 TABLE3 = CLASSIC_TEXT + ENCODER_CANDIDATES
 TABLE6 = ["lr", "catboost", "strokeformer", TEXT_MAIN] + FUSION_CANDIDATES
+# Table 5 (E5): each text model with both streams, clinical only and radiology only
+TABLE5 = [n for m in (TEXT_MAIN, "crossattn", "mmtrans") for n in (m, f"{m}_clinical", f"{m}_radiology")]
 N_FOLDS = 5
 
 
@@ -174,16 +177,18 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
         for seed, frame in pooled[n].items():
             if not np.array_equal(frame.row.to_numpy(), ref.row.to_numpy()):
                 raise ValueError(f"{n} seed {seed}: test rows differ from {names[0]}")
-    samples, point = {}, {}
+    samples, point, samples_ap, point_ap = {}, {}, {}, {}
     if names:
         boot = bootstrap_auc(ref.y.to_numpy(), {(n, sd): f.prob.to_numpy() for n in names for sd, f in pooled[n].items()},
-                             ref.subject_id.to_numpy(), n_boot=n_boot, seed=SEED, level=CI_LEVEL)
+                             ref.subject_id.to_numpy(), n_boot=n_boot, seed=SEED, level=CI_LEVEL, with_ap=True)
         lo_q, hi_q = (1 - CI_LEVEL) / 2, 1 - (1 - CI_LEVEL) / 2
         for n in names:
-            samples[n] = np.mean([boot["_samples"][(n, sd)] for sd in pooled[n]], axis=0)
-            point[n] = float(np.mean([boot[(n, sd)][0] for sd in pooled[n]]))
-            ok = samples[n][~np.isnan(samples[n])]
-            point[n] = (point[n], float(np.quantile(ok, lo_q)), float(np.quantile(ok, hi_q)))
+            for store, pts, smp, pt in ((samples, point, "_samples", lambda k: boot[k][0]),
+                                        (samples_ap, point_ap, "_samples_ap", lambda k: boot["_ap"][k][0])):
+                store[n] = np.mean([boot[smp][(n, sd)] for sd in pooled[n]], axis=0)
+                ok = store[n][~np.isnan(store[n])]
+                pts[n] = (float(np.mean([pt((n, sd)) for sd in pooled[n]])),
+                          float(np.quantile(ok, lo_q)), float(np.quantile(ok, hi_q)))
     for n in names:
         fm = fold_metrics(preds[n], "test")
         vm = fold_metrics(preds[n], "val")
@@ -191,6 +196,7 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
         raw = float(np.mean([roc_auc_score(f.y, f.prob_raw) for f in pooled[n].values()]))
         summary["mimic"][n] = {"mean": fm[METRICS].mean().to_dict(), "std": fm[METRICS].std(ddof=1).to_dict(),
                                "folds": fm.to_dict("records"), "pooled_auc": point[n], "pooled_auc_raw": raw,
+                               "pooled_auprc": point_ap[n],
                                "seeds": preds[n]["seeds"],
                                "n_params": params[0] if params[0] is not None and len(set(params)) == 1 else None}
         summary["val"][n] = {"auc": float(vm.auc.mean()), "auc_sd": float(vm.auc.std(ddof=1)),
@@ -202,13 +208,16 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
                                   "ensemble_auc": float(binary_metrics(ens.y.to_numpy(), ens.prob.to_numpy(), 0.5)["auc"])}
     summary["_pooled"] = pooled
     summary["_boot"] = samples
+    summary["_boot_ap"] = samples_ap
     return summary
 
 
 def compare(summary: dict, ref: str, names: list[str]) -> dict:
     """Reference model against each of `names` on the pooled test predictions: AUC difference of
-    the seed averages with its paired bootstrap CI, and the largest DeLong p over the seed pairs."""
+    the seed averages with its paired bootstrap CI, and the largest DeLong p over the seed pairs; the
+    AUPRC difference with its paired bootstrap CI (same resamples; no DeLong analogue)."""
     pooled, samples = summary["_pooled"], summary["_boot"]
+    samples_ap = summary.get("_boot_ap", {})
     out = {}
     if ref not in pooled:
         return out
@@ -226,6 +235,11 @@ def compare(summary: dict, ref: str, names: list[str]) -> dict:
         out[n] = {"auc1": auc1, "auc2": auc2, "diff": auc1 - auc2, "p": max(t["p"] for t in tests),
                   "p_per_pair": [t["p"] for t in tests], "n_pairs": len(tests),
                   "ci": (float(np.nanquantile(diff, lo_q)), float(np.nanquantile(diff, hi_q)))}
+        if ref in samples_ap and n in samples_ap:
+            ap1, ap2 = summary["mimic"][ref]["pooled_auprc"][0], summary["mimic"][n]["pooled_auprc"][0]
+            d_ap = samples_ap[ref] - samples_ap[n]
+            out[n].update({"auprc1": ap1, "auprc2": ap2, "diff_auprc": ap1 - ap2,
+                           "ci_auprc": (float(np.nanquantile(d_ap, lo_q)), float(np.nanquantile(d_ap, hi_q)))})
     return out
 
 
@@ -305,14 +319,33 @@ def key_comparisons(summary: dict, preds: dict, chosen: str) -> str:
              ("Best late fusion vs text only", best_late, TEXT_MAIN),
              ("Deep text encoder vs TF-IDF (text only)", TEXT_MAIN, "tfidf_lr"),
              ("CatBoost with text-availability flags vs CatBoost", "catboost_flags", "catboost")]
-    lines = ["| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p (max over seed pairs) |",
-             "|---|---|---|---|---|---|---|"]
+    lines = ["| Question | A | B | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p (max over seed pairs) | "
+             "AUPRC A | AUPRC B | ΔAUPRC (A − B), 95% CI |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for q, a, b in pairs:
         if a is None or b is None or a == b or a not in preds or b not in preds:
             continue
         t = compare(summary, a, [b])[b]
         lines.append(f"| {q} | {EXPERIMENTS[a].display} | {EXPERIMENTS[b].display} | {t['auc1']:.4f} | {t['auc2']:.4f} | "
-                     f"{t['diff']:+.4f} ({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} |")
+                     f"{t['diff']:+.4f} ({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} | "
+                     f"{t['auprc1']:.4f} | {t['auprc2']:.4f} | "
+                     f"{t['diff_auprc']:+.4f} ({t['ci_auprc'][0]:+.4f} to {t['ci_auprc'][1]:+.4f}) |")
+    return "\n".join(lines)
+
+
+def stream_comparisons(summary: dict) -> str:
+    """For each text model: both streams against each single stream (pooled test)."""
+    lines = ["| Model | Both vs | AUC both | AUC single | ΔAUC (both − single), 95% CI | DeLong p | "
+             "ΔAUPRC (both − single), 95% CI |", "|---|---|---|---|---|---|---|"]
+    for m in (TEXT_MAIN, "crossattn", "mmtrans"):
+        for v in ("clinical", "radiology"):
+            n = f"{m}_{v}"
+            t = compare(summary, m, [n]).get(n)
+            if t is None:
+                continue
+            lines.append(f"| {EXPERIMENTS[m].display} | {v} only | {t['auc1']:.4f} | {t['auc2']:.4f} | "
+                         f"{t['diff']:+.4f} ({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} | "
+                         f"{t['diff_auprc']:+.4f} ({t['ci_auprc'][0]:+.4f} to {t['ci_auprc'][1]:+.4f}) |")
     return "\n".join(lines)
 
 
@@ -371,7 +404,19 @@ def cohort_table(results: Path = RESULTS_DIR) -> str:
     return "\n".join(lines)
 
 
-def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=print, with_cohort: bool = True) -> str:
+SETTING_NOTES = {
+    "S6": "Strict setting at T0 + 6 h", "S12": "Strict setting at T0 + 12 h", "S24": "Strict setting at T0 + 24 h"}
+STRICT_DESCRIPTION = (
+    "Only what is known at T0 + h: comorbidities from admissions discharged before this one, measurements and "
+    "neuro-imaging reports done and stored by T0 + h, no clinical text (it comes from the discharge summary). "
+    "Same rows, labels and folds as setting R.")
+
+
+def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=print, with_cohort: bool = True,
+                 setting: str = "R", main_method: str | None = None) -> str:
+    """Tables of one setting. main_method: the reference model when it is fixed elsewhere (the strict
+    settings compare against the main method chosen in R); the validation choice of this setting is
+    still shown."""
     preds = load_predictions(results)
     log(f"report: {len(preds)} finished experiments: {', '.join(preds)}")
     summary = summarize(preds, n_boot)
@@ -379,9 +424,12 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     tables.mkdir(parents=True, exist_ok=True)
     enc_chosen, enc_table = select(preds, ENCODER_CANDIDATES)
     chosen, sel_table = select(preds, FUSION_CANDIDATES)
+    ref = main_method if main_method is not None and main_method in preds else chosen
     missing = [n for n in FUSION_CANDIDATES if n not in preds]
     short = ["auc", "auprc", "f1", "recall", "precision"]
-    parts = ["# Results (MIMIC-IV)\n",
+    title = "# Results (MIMIC-IV)\n" if setting == "R" else \
+        f"# Results (MIMIC-IV, {SETTING_NOTES[setting].lower()})\n\n{STRICT_DESCRIPTION}\n"
+    parts = [title,
              "A run is one (seed, test fold) pair. Test metrics: mean ± sd over all runs at the F1-optimal "
              "threshold of each run's validation rows. Pooled AUC: AUC of each seed's out-of-fold test predictions, "
              "each run's scores first recalibrated (Platt) on its own validation rows so that the folds share one "
@@ -389,7 +437,8 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
              f"averaged over seeds; 95% CI from {n_boot} patient-level bootstrap resamples of that average. Val AUC: "
              "mean ± sd over runs on the validation rows, the only basis of model selection (ties within "
              f"{SELECTION_TIE} broken by validation AUPRC). Comparisons on the pooled test predictions: the paired "
-             "bootstrap 95% CI of the AUC difference, and the largest DeLong p over seed pairs. Text encoders are "
+             "bootstrap 95% CI of the AUC difference, the largest DeLong p over seed pairs, and the paired bootstrap 95% CI "
+             "of the difference in pooled AUPRC (average precision; same resamples, recalibrated scores, seed average). Text encoders are "
              "frozen; the Strokeformer is the official model and checkpoint with its pre-trained blocks frozen. "
              "Classical and rule baselines are deterministic and have one seed.\n"]
     if with_cohort:
@@ -407,12 +456,21 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     else:
         parts += [selection_table(sel_table), "",
                   f"Main method: **{EXPERIMENTS[chosen].display}**."
-                  + (f" Not finished, so not compared: {', '.join(EXPERIMENTS[n].display for n in missing)}." if missing else ""),
+                  + (f" {'Not finished' if setting == 'R' else 'Not run in this setting'}, so not compared: "
+                     f"{', '.join(EXPERIMENTS[n].display for n in missing)}." if missing else "")
+                  + (f" Reference of this setting: **{EXPERIMENTS[ref].display}**, the main method chosen in setting R."
+                     if ref != chosen else ""),
                   "", "Late fusion weights (chosen per fold on validation AUC):\n", late_weights_table(preds), ""]
     parts += [f"## Table 2. Unimodal and multimodal models (text: {ENCODERS[MAIN_ENCODER].name})\n",
-              main_table(summary, TABLE2, METRICS, ref=chosen), ""]
-    if chosen is not None:
-        parts += ["### Key comparisons (pooled test)\n", key_comparisons(summary, preds, chosen), ""]
+              main_table(summary, TABLE2, METRICS, ref=ref), ""]
+    if ref is not None:
+        parts += ["### Key comparisons (pooled test)\n", key_comparisons(summary, preds, ref), ""]
+    if setting == "R" and any(n in preds for n in GROUPS["streams"]):
+        parts += ["## Table 5. Text streams (E5)\n",
+                  "One stream at a time: the other stream is replaced by its placeholder, as for a row without it. "
+                  "Same encoder, rows, folds and seeds as the models with both streams.\n",
+                  main_table(summary, [n for n in TABLE5 if n in preds], METRICS, ref=ref), "",
+                  stream_comparisons(summary), ""]
     if PREDICT_EICU and chosen is not None:
         summary["_eicu_ens"] = {n: eicu_ensemble(preds[n]) for n in summary["eicu"]}
         parts += ["## Table 6. External validation on eICU (no free text: both streams are placeholders)\n",
@@ -422,10 +480,96 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     text = "\n".join(parts)
     (tables / "results.md").write_text(text)
     serial = {"mimic": summary["mimic"], "val": summary["val"], "eicu": summary["eicu"],
-              "selection": {"encoder": enc_chosen, "main_method": chosen,
+              "setting": setting,
+              "selection": {"encoder": enc_chosen, "main_method": chosen, "reference": ref,
                             "candidates": sel_table.to_dict("records")},
-              "comparisons_vs_main": compare(summary, chosen, TABLE2) if chosen else {}}
+              "comparisons_vs_main": compare(summary, ref, TABLE2) if ref else {}}
     serial = json.loads(json.dumps(serial, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
     (tables / "summary.json").write_text(json.dumps(serial, indent=2))
     log(f"report written to {tables / 'results.md'}")
+    return text
+
+
+# Horizons (E2) --------------------------------------------------------------------------------------
+def horizon_table(summaries: dict[str, dict], names: list[str]) -> str:
+    """summaries: {setting: summary.json of that setting}. One row per model, pooled AUC (95% CI) and
+    mean AUPRC per setting."""
+    settings = list(summaries)
+    lines = ["| Model | " + " | ".join(f"{st} AUC (95% CI) | {st} AUPRC" for st in settings) + " |",
+             "|---|" + "---|---|" * len(settings)]
+    for n in names:
+        cells = []
+        for st in settings:
+            m = summaries[st]["mimic"].get(n)
+            if m is None:
+                cells += ["-", "-"]
+            else:
+                auc, lo, hi = m["pooled_auc"]
+                cells += [f"{auc:.4f} ({lo:.4f}-{hi:.4f})", f"{m['mean']['auprc']:.4f}"]
+        lines.append(f"| {EXPERIMENTS[n].display} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def horizon_figure(summaries: dict[str, dict], names: list[str], path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    hours = {st: int(st[1:]) for st in summaries if st.startswith("S")}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4))
+    for j, n in enumerate(names):
+        for ax, key in zip(axes, ("auc", "auprc")):
+            hs = [h for st, h in sorted(hours.items(), key=lambda x: x[1]) if n in summaries[st]["mimic"]]
+            sts = [st for st, h in sorted(hours.items(), key=lambda x: x[1]) if n in summaries[st]["mimic"]]
+            if key == "auc":
+                v = [summaries[st]["mimic"][n]["pooled_auc"] for st in sts]
+                mid, lo, hi = (np.array([x[i] for x in v]) for i in range(3))
+                line = ax.errorbar(hs, mid, yerr=[mid - lo, hi - mid], marker="o", ms=4, capsize=3,
+                                   label=EXPERIMENTS[n].display)
+            else:
+                mid = np.array([summaries[st]["mimic"][n]["mean"]["auprc"] for st in sts])
+                line = ax.plot(hs, mid, marker="o", ms=4, label=EXPERIMENTS[n].display)
+            color = (line.lines[0] if hasattr(line, "lines") else line[0]).get_color()
+            if "R" in summaries and n in summaries["R"]["mimic"]:
+                r = summaries["R"]["mimic"][n]
+                ax.plot([30], [r["pooled_auc"][0] if key == "auc" else r["mean"]["auprc"]], marker="*", ms=10,
+                        color=color, linestyle="none")
+    for ax, label in zip(axes, ("Pooled AUC (95% CI)", "AUPRC (mean over runs)")):
+        ax.set_xticks([6, 12, 24, 30], ["6 h", "12 h", "24 h", "R"])
+        ax.set_xlabel("Information available until T0 + h (★ = retrospective setting R)")
+        ax.set_ylabel(label)
+        ax.grid(alpha=0.3)
+    axes[0].legend(fontsize=7, loc="lower right")
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def write_horizons(results: Path = RESULTS_DIR, log=print) -> str:
+    """R and the strict settings side by side, from each setting's summary.json (run `report` for each
+    setting first). Writes results/tables/horizons.md and results/figures/horizon.png."""
+    summaries = {}
+    for st in ("R",) + HORIZON_SETTINGS:
+        base = Path(results) if st == "R" else Path(results) / "settings" / st
+        path = base / "tables" / "summary.json"
+        if path.exists():
+            summaries[st] = json.loads(path.read_text())
+    if "R" not in summaries:
+        raise FileNotFoundError("run the report of setting R first")
+    main = summaries["R"]["selection"]["main_method"]
+    strict = [st for st in summaries if st != "R"]
+    names = [n for n in EXPERIMENTS if any(n in summaries[st]["mimic"] for st in strict)]
+    curve = [n for n in ["catboost", "tfidf_tab_lr", TEXT_MAIN, main] if n is not None]
+    text = "\n".join([
+        "# Horizons: what is known when (E2)\n", STRICT_DESCRIPTION, "",
+        "Pooled AUC: recalibrated out-of-fold test predictions, averaged over seeds, 95% patient-bootstrap CI. "
+        "R: the retrospective setting (clinical text from the discharge summary, comorbidity codes of the "
+        "admission itself, reports up to T0 + 24 h).\n",
+        horizon_table(summaries, names), "", "Figure: `figures/horizon.png`.", ""])
+    (Path(results) / "tables").mkdir(parents=True, exist_ok=True)
+    (Path(results) / "tables" / "horizons.md").write_text(text)
+    horizon_figure(summaries, [n for n in curve if any(n in summaries[st]["mimic"] for st in strict)],
+                   Path(results) / "figures" / "horizon.png")
+    log(f"horizons written for settings {', '.join(summaries)}")
     return text

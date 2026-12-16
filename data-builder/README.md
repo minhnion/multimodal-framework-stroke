@@ -19,7 +19,14 @@ PY=/mnt/disk1/aiotlab/envs/mimiciv/bin/python
 $PY data-builder/build.py all                 # MIMIC then eICU, about 30 minutes the first time
 $PY data-builder/build.py mimic               # or one source
 $PY data-builder/build.py eicu --raw-root /path/to/physionet.org/files
+$PY data-builder/build.py views               # strict views + temporal split, after `mimic`; about 45 minutes
 ```
+
+`views` (specs/03-paper-experiments.md, E2 and E7) writes `data/processed/mimic_strict<h>` for h = 6, 12, 24:
+the cohort's rows, order, labels and folds, with only what is known at T0 + h (comorbidities from earlier
+discharged admissions, measurements and reports done and stored by T0 + h, no clinical text). It also writes
+`splits_temporal.json` (test = anchor years 2017-2019) next to each cohort, and
+`data/processed/strict_views_report.md` with the checks and what each setting knows.
 
 Slow extractions (chartevents, labevents, notes, eICU vitals) are cached in `data/cache/`; a rerun with
 the same cohort reuses them. `--no-cache` ignores the cache. The command exits non-zero if an automatic
@@ -34,7 +41,9 @@ cd data-builder && $PY -m pytest
 Unit tests cover the ICD rules, text cleaning and section extraction, the neuro-imaging filter, feature
 aggregation and the splits. End-to-end tests build both cohorts from a small synthetic raw tree
 (`tests/synthetic_raw.py`) whose rows each exercise one rule: time-window edges, results stored after
-the cutoff, later admissions, addenda, second ICU stays, exclusions.
+the cutoff, later admissions, addenda, second ICU stays, exclusions. `tests/test_views.py` checks the
+strict views on the same tree: horizon edges, labs and reports resulted after T0 + h, codes of the current
+admission, and that the 24 h view reproduces the cohort.
 
 ## Layout
 
@@ -46,6 +55,7 @@ stroke_data/text.py      cleaning, discharge sections, neuro-imaging filter, mod
 stroke_data/features.py  aggregation, plausibility filter, BMI, race groups
 stroke_data/mimic.py     MIMIC-IV pipeline
 stroke_data/eicu.py      eICU pipeline
-stroke_data/splits.py    patient-grouped stratified folds
+stroke_data/splits.py    patient-grouped stratified folds, temporal split
+stroke_data/views.py     strict views at T0 + h
 stroke_data/report.py    statistics and checks
 ```

@@ -112,6 +112,8 @@ def make_mimic(root: Path) -> None:
     l(1, 51222, "2150-01-01 09:00:00", "2150-01-02 13:00:00", "13", 13)  # resulted after cutoff -> excluded
     l(1, 51222, "2150-01-02 10:00:00", "2150-01-02 10:30:00", "12", 12)
     l(1, 51265, "2150-01-01 09:00:00", "2150-01-01 09:30:00", "220", 220)
+    # drawn before T0 + 6 h but resulted after it -> in the cohort and S12/S24, not in S6
+    l(1, 51265, "2150-01-01 17:00:00", "2150-01-01 19:00:00", "100", 100)
     l(1, 50931, "2150-01-02 14:00:00", "2150-01-02 14:30:00", "110", 110)  # after cutoff -> excluded
     l(2, 51265, "2150-03-01 11:00:00", "2150-03-01 11:30:00", "150", 150)
     _w(hosp / "labevents.csv.gz", le, ["labevent_id", "subject_id", "hadm_id", "specimen_id", "itemid",
@@ -145,6 +147,8 @@ def make_mimic(root: Path) -> None:
          "EXAMINATION: CTA NECK\nIMPRESSION: Patent carotids."),
         ("1-AR-5", 1, 101, "AR", 5, "2150-01-01 16:00:00", "2150-01-01 16:30:00",
          "ADDENDUM: subtle hypodensity in left insula."),  # addendum, inherits CT HEAD from parent
+        ("1-RR-6", 1, 101, "RR", 6, "2150-01-01 17:00:00", "2150-01-01 19:00:00",
+         "EXAMINATION: CT HEAD W/O CONTRAST\nIMPRESSION: Evolving left insular infarct."),  # stored after T0 + 6 h
         ("3-RR-1", 3, 301, "RR", 1, "2150-05-05 09:00:00", "2150-05-05 10:00:00",
          "EXAMINATION: CT HEAD W/O CONTRAST\nIMPRESSION: Normal."),  # outside 301's window -> excluded
     ], ["note_id", "subject_id", "hadm_id", "note_type", "note_seq", "charttime", "storetime", "text"])
@@ -157,6 +161,7 @@ def make_mimic(root: Path) -> None:
         ("1-RR-4", 1, "exam_name", "CTA NECK W&W/OC & RECONS", 1),
         ("1-AR-5", 1, "parent_note_id", "1-RR-1", 1),
         ("1-RR-1", 1, "addendum_note_id", "1-AR-5", 1),
+        ("1-RR-6", 1, "exam_name", "CT HEAD W/O CONTRAST", 1),
         ("3-RR-1", 3, "exam_name", "CT HEAD W/O CONTRAST", 1),
     ], ["note_id", "subject_id", "field_name", "field_value", "field_ordinal"])
 

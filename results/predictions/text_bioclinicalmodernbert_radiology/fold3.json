@@ -1,0 +1,110 @@
+{
+  "experiment": "text_bioclinicalmodernbert_radiology",
+  "fold": 3,
+  "seed": 0,
+  "threshold": 0.48063239455223083,
+  "val": {
+    "auc": 0.9001545917189221,
+    "auprc": 0.7705154468189921,
+    "f1": 0.7770460959548448,
+    "recall": 0.7468354430379747,
+    "precision": 0.8098039215686275,
+    "specificity": 0.9839137645107794,
+    "accuracy": 0.9639981771228923,
+    "brier": 0.03474477400315494,
+    "threshold": 0.48063239455223083,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.894022691006818,
+    "auprc": 0.7674825602399935,
+    "f1": 0.7769784172661871,
+    "recall": 0.7363636363636363,
+    "precision": 0.8223350253807107,
+    "specificity": 0.9853027630805409,
+    "accuracy": 0.9642500192204198,
+    "brier": 0.03433092303295264,
+    "threshold": 0.48063239455223083,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "text_bioclinicalmodernbert_radiology",
+    "display": "BioClinicalModernBERT, radiology text only",
+    "modality": "Text",
+    "family": "text_nn",
+    "model": "textonly",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "radiology",
+    "members": []
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5490513639116473,
+      "val_loss": 0.4563089846505341,
+      "val_auc": 0.8927928171079503,
+      "seconds": 137.5
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.4985784637195347,
+      "val_loss": 0.4346385921286392,
+      "val_auc": 0.8929832453165156,
+      "seconds": 132.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.49042839881891864,
+      "val_loss": 0.41855230809761074,
+      "val_auc": 0.8964997196057087,
+      "seconds": 132.7
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.4887731434227016,
+      "val_loss": 0.542142420136809,
+      "val_auc": 0.8932131086580358,
+      "seconds": 128.7
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.4861421851565587,
+      "val_loss": 0.40074613298776574,
+      "val_auc": 0.9001545917189221,
+      "seconds": 126.4
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.4776812152325933,
+      "val_loss": 0.47841024431512474,
+      "val_auc": 0.8981882330361455,
+      "seconds": 118.9
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.4824991209121737,
+      "val_loss": 0.4605488109381279,
+      "val_auc": 0.8951868145709068,
+      "seconds": 165.3
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.47688133725528636,
+      "val_loss": 0.46616476754296177,
+      "val_auc": 0.8978950935497318,
+      "seconds": 165.4
+    }
+  ],
+  "best_epoch": 5,
+  "best_val_auc": 0.9001545917189221,
+  "selected_on": "val_auc",
+  "n_params": 592385,
+  "alpha": [
+    5.948181818181818,
+    0.5458868680126815
+  ],
+  "seconds": 1158.5
+}

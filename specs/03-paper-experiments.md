@@ -125,6 +125,95 @@ explanation figures. The user dropped P3 (LoRA fine-tuning, LLM baselines) on 20
   - for S24: CatBoost, LightGBM, Strokeformer, text-only (radiology), late fusion, cross-attention, MM-Trans, TF-IDF + tabular;
   - for S6 and S12: CatBoost, text-only, the main method and TF-IDF + tabular.
 - **Output:** Table "strict setting" and the horizon figure (AUC and AUPRC against h, one line per model, R24 as a reference marker).
+- **Implementation** (`data-builder/stroke_data/views.py`, `python data-builder/build.py views`; 2026-12-14):
+  - each view is a cohort of its own, `data/processed/mimic_strict<h>`, with the rows, row order, labels and
+    `splits.json` of `mimic_stroke`, so every model, store and report runs on it unchanged;
+  - comorbidities: only admissions discharged by this admission's start count. This is stricter than
+    `src_time < admittime`, because ICD codes are assigned at discharge, so an overlapping earlier admission
+    is not known yet;
+  - chart rows are cut at T0 + h; labs and reports must be performed by T0 + h **and** stored (resulted) by
+    T0 + h, so the labs are extracted again with their `storetime` (`mimic_labs_timed` cache);
+  - the clinical stream is empty in every view: the model text is "clinical: no clinical history [SEP]
+    radiology: <reports by T0 + h>", the same template as the R "radiology" variant;
+  - the rows are still the ones of the cohort, which was selected with the discharge note (has clinical
+    note or neuro-imaging report). The views change what is known about a row, not who is in the study; the
+    paper states this as a limitation;
+  - checks written to `data/processed/strict_views_report.md`: same rows and labels, no clinical text,
+    strict flags never above the cohort's, no report stored after T0 + h, report counts growing with h,
+    and S24 reproducing the cohort's tabular features and radiology text (same window). The last check
+    also proves that the new extraction matches the cohort build.
+- **Built** (2026-12-14), every check passed:
+
+  | | R | S6 | S12 | S24 |
+  |---|---|---|---|---|
+  | Neuro-imaging report among strokes / non-strokes, % | 83.7 / 22.0 | 67.7 / 18.4 | 74.5 / 20.2 | 83.7 / 22.0 |
+  | Clinical text, % | 98.9 | 0 | 0 | 0 |
+  | Hypertension / AF / diabetes flag, % | 68.7 / 29.9 / 32.2 | 35.5 / 12.9 / 18.2 | same | same |
+  | INR missing, % | 7.9 | 16.4 | 11.3 | 7.9 |
+
+  About half of every comorbidity flag in R comes from the codes of the admission itself. The S24 store
+  has the same 17,775 distinct sequences and 7,798,633 tokens as the R "radiology" store, as expected.
+  BioClinical-ModernBERT stores: R "clinical" and "radiology" (E5), S6, S12 and S24 "both".
+- **Runs** (`src/run.py train --setting S24`; config `SETTING_COHORTS`):
+  - a setting is a cohort plus its own results folder, `results/settings/<setting>/` (R keeps `results/`);
+    models, folds, seeds, grids and selection rules are those of R, so a difference between settings is
+    the information only;
+  - every neural model of the list above gets 3 seeds, the same as in R (E3); classical models have one;
+  - the reference model of a strict setting is the main method chosen in R (MM-Trans), not a new choice:
+    the method is fixed before the strict runs. The report still shows which fusion candidate wins
+    validation in S24, as a check;
+  - `run.py report --setting <S>` writes the setting's tables; `run.py evaluate --setting S24` its
+    calibration and subgroups; `run.py horizons` writes `results/tables/horizons.md` and
+    `results/figures/horizon.png` (pooled AUC with 95% CI and AUPRC against h, R as a marker).
+- **Results** (2026-12-15; 3 seeds for neural models; pooled AUC, recalibrated, 95% CI; full table in
+  `results/tables/horizons.md`):
+
+  | Model | R | S24 | S12 | S6 |
+  |---|---|---|---|---|
+  | CatBoost | 0.834 | 0.837 | 0.826 | 0.818 |
+  | Text only (BCMB) | 0.941 | 0.891 | 0.843 | 0.809 |
+  | TF-IDF + tabular LR | 0.948 | 0.920 | 0.894 | 0.874 |
+  | CatBoost + TF-IDF SVD | 0.946 | 0.923 | 0.898 | 0.885 |
+  | Late fusion CatBoost + text | 0.942 | 0.922 | 0.898 | 0.881 |
+  | Cross-attention | 0.949 | 0.926 | - | - |
+  | MM-Trans | 0.949 | 0.924 | 0.902 | 0.885 |
+  | MM-Trans AUPRC | 0.836 | 0.797 | 0.735 | 0.697 |
+  | CatBoost + TF-IDF SVD AUPRC | 0.803 | 0.760 | 0.689 | 0.655 |
+
+  - The retrospective information is worth 0.025 AUC to MM-Trans and 0.050 to text only (R vs S24, same
+    rows and reports). Tabular models do not lose anything: the comorbidity codes of the admission itself
+    do not help them.
+  - The tabular stream matters more as information gets scarce: MM-Trans over text only gains +0.008 in
+    R, +0.033 in S24, +0.059 in S12 and +0.076 in S6 (all p < 0.001), and late fusion gains almost as
+    much.
+  - The best classical text + tabular model (CatBoost + TF-IDF SVD, chosen on validation in every strict
+    setting) matches MM-Trans at every horizon: ΔAUC (MM-Trans − classical) +0.0015 in S24 (CI −0.0012
+    to +0.0039, p = 0.44), +0.0031 in S12 (CI +0.0003 to +0.0059, p = 0.13), −0.0001 in S6 (CI −0.0029
+    to +0.0027, p = 0.95). TF-IDF + tabular LR is weaker at early horizons (−0.008 in S12, −0.011 in S6,
+    p < 0.001), so the CatBoost variant is the classical reference.
+  - MM-Trans over late fusion: +0.003 to +0.004 in S24, S12 and S6 (CI above 0, DeLong p ≥ 0.11).
+  - AUPRC tells another story than AUC. Pooled AUPRC (recalibrated, seed mean) with the paired bootstrap
+    95% CI of the difference (same resamples as the AUC; `report.compare`, added 2026-12-15):
+
+    | MM-Trans − | R | S24 | S12 | S6 |
+    |---|---|---|---|---|
+    | CatBoost + TF-IDF SVD | +0.026 (+0.020 to +0.032) | +0.032 (+0.026 to +0.038) | +0.038 (+0.031 to +0.045) | +0.039 (+0.032 to +0.046) |
+    | TF-IDF + tabular LR | +0.011 (+0.006 to +0.016) | +0.016 (+0.011 to +0.021) | - | - |
+    | Late fusion CatBoost + text | +0.008 (+0.004 to +0.011) | +0.014 (+0.010 to +0.019) | +0.021 (+0.016 to +0.026) | +0.029 (+0.024 to +0.035) |
+    | Cross-attention | −0.001 (−0.004 to +0.002) | −0.002 (−0.005 to +0.001) | - | - |
+
+    Joint fusion ranks the highest-risk admissions better than the classical models and late fusion, at
+    equal AUC, and the gap grows as information gets scarce. The two joint-fusion architectures are
+    equal on AUPRC too. These are bootstrap CIs without a correction for the number of comparisons; the
+    paper reports them as secondary.
+  - In S24, cross-attention and MM-Trans tie on validation (0.9257 both); on test cross-attention is
+    0.0016 higher (CI −0.0029 to −0.0004 for MM-Trans − cross-attention, DeLong p = 0.87). The two
+    architectures are interchangeable here too.
+  - In S24, the deep text encoder no longer beats TF-IDF (+0.0004, p = 0.56); the radiology report alone is
+    short and templated.
+  - S24, at 90% sensitivity: MM-Trans specificity 0.741 and 31 alerts per 100 admissions (R: 0.855 and 21).
+    Without a report by T0 + 24 h, the AUC is 0.69 (n = 47,616, 1.9% strokes) and the sensitivity at the
+    F1 threshold is 0.01: the model finds almost only strokes that already have a neuro-imaging report.
 
 **E3. Seeds.**
 
@@ -190,8 +279,30 @@ explanation figures. The user dropped P3 (LoRA fine-tuning, LLM baselines) on 20
 - **New stores:** BioClinical-ModernBERT for two variants (same template as the "both" variant):
   - "clinical only": radiology stream set to its placeholder;
   - "radiology only": clinical stream set to its placeholder.
-- **Storage:** each variant is encoded only for the rows where it differs from "both", to save disk and RAM.
+- **Storage:** each variant is encoded as a full store (the encoder already stores each distinct sequence once, so the radiology-only store is small: about 18k distinct sequences). Disk has room, and a full store needs no new loader.
 - **Models:** text-only, cross-attention and the main method, on clinical-only, radiology-only and both. Both is already run.
+- **Implementation** (2026-12-15):
+  - experiments `<model>_clinical` and `<model>_radiology` (runner group `streams`, `Exp.variant`) read the
+    stores of the same name; everything else is the model with both streams;
+  - 3 seeds x 5 folds, the same as the models with both streams (90 GPU jobs, queue `data/logs/e5.queue`);
+  - Table 5 of the setting-R report, with each single-stream model against the same model with both
+    streams (ΔAUC with DeLong p, ΔAUPRC).
+- **Results** (2026-12-16, all 90 runs, 3 seeds; pooled AUC / AUPRC as the mean over runs; CIs in `results/tables/results.md`):
+
+  | Model | Both streams | Clinical only | Radiology only |
+  |---|---|---|---|
+  | Text only | 0.941 / 0.828 | 0.920 / 0.760 | 0.891 / 0.768 |
+  | Cross-attention | 0.949 / 0.832 | 0.932 / 0.775 | 0.925 / 0.796 |
+  | MM-Trans | 0.949 / 0.836 | 0.931 / 0.777 | 0.925 / 0.798 |
+
+  - Both streams beat either stream alone for every model. All DeLong p < 0.001, and every ΔAUC and ΔAUPRC CI is above 0:
+    - ΔAUC is +0.017 to +0.021 against clinical only, and +0.024 to +0.050 against radiology only;
+    - ΔAUPRC is +0.058 to +0.067 against clinical only, and +0.036 to +0.053 against radiology only.
+  - The two streams carry different information:
+    - clinical text gives the higher AUC (it covers more admissions);
+    - radiology text gives the higher AUPRC (it is the sharper signal for the top-ranked admissions).
+  - Fusion with the tabular features recovers most of what one stream misses. With radiology only, the text-only model reaches 0.891 and fusion reaches 0.925.
+  - MM-Trans and cross-attention stay tied with one stream, as they are with both.
 
 ### P1
 
@@ -213,7 +324,7 @@ explanation figures. The user dropped P3 (LoRA fine-tuning, LLM baselines) on 20
 
 **E7. Temporal validation.**
 
-- **Split:** train and validation on anchor year groups 2008-2016 (53,657 admissions; validation is a patient-grouped 15%). Test on 2017-2019 (11,734 admissions, 12.5% stroke).
+- **Split:** train and validation on anchor year groups 2008-2016 (53,657 admissions); test on 2017-2019 (11,734 admissions, 12.5% stroke). Validation is a patient-grouped, stratified 12.5% of the earlier rows, the same fraction and method as the CV folds. MIMIC's anchor-year group is per patient, so no patient is on both sides; the builder checks it. File: `splits_temporal.json` in `mimic_stroke` and in every view; loader `data.load_temporal_split`.
 - **Models:** CatBoost, Strokeformer, text-only, late fusion, cross-attention, the main method and TF-IDF + tabular; 3 seeds for neural models; settings R and S24.
 - **Placement:** this is the external check for the multimodal models, because eICU has no text.
 
@@ -306,6 +417,25 @@ If E3 changes the main method, the ablations apply to the new one.
 
 Both stories are publishable. B is the more conservative one. The choice is written here when the
 gate is passed.
+
+**Decision (2026-12-15): story B.** The rule for A fails:
+- In R, MM-Trans vs TF-IDF + tabular LR is +0.0012 (CI −0.0008 to +0.0033).
+- In S24, MM-Trans vs the best classical text + tabular model is +0.0015 (CI −0.0012 to +0.0039).
+- In S12 and S6, CatBoost + TF-IDF SVD matches MM-Trans too (+0.0031 and −0.0001 AUC).
+
+Story B is what the results support:
+- The information, and when it is available, drives performance. Retrospective information is worth
+  0.025 AUC to MM-Trans (R vs S24).
+- The architecture does not. MM-Trans equals cross-attention, and a classical text + tabular model
+  matches both in every setting.
+- Deep fusion is kept for three things that B leaves open:
+  - the higher AUPRC: +0.026 to +0.039 over CatBoost + TF-IDF SVD, CI above 0 in every setting (E2 results);
+  - robustness to a missing text stream (E6);
+  - explanations (E10-E13).
+- Consequences for the rest of the plan:
+  - The main method stays MM-Trans.
+  - CatBoost + TF-IDF SVD is the classical reference of every later comparison.
+  - The paper leads with the horizon figure.
 
 ## 6. Order of work
 

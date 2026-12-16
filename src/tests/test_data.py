@@ -59,3 +59,38 @@ def test_class_weights_formula():
     assert ap == pytest.approx(4 / 2) and an == pytest.approx(4 / 6)
     with pytest.raises(ValueError):
         class_weights(np.zeros(3))
+
+
+def _temporal_cohort(tmp_path):
+    import json
+    from stroke_exp.data import Cohort
+    n = 40
+    df = pd.DataFrame({"hadm_id": np.arange(n) + 100, "subject_id": np.arange(n) // 2, "stroke": np.arange(n) % 2,
+                       "anchor_year_group": np.where(np.arange(n) // 2 < 15, "2008 - 2010", "2017 - 2019")})
+    c = Cohort("toy", df, [], [])
+    ids = df.hadm_id.to_numpy()
+    split = {"train": ids[:24].tolist(), "val": ids[24:30].tolist(), "test": ids[30:].tolist()}
+    d = tmp_path / "toy"
+    d.mkdir()
+    (d / "splits_temporal.json").write_text(json.dumps({"kind": "temporal", "test_periods": ["2017 - 2019"],
+                                                        "folds": {"0": split}}))
+    return c, d, split
+
+
+def test_temporal_split_loads_and_checks(tmp_path):
+    import json
+    from stroke_exp.data import load_temporal_split
+    c, d, split = _temporal_cohort(tmp_path)
+    f = load_temporal_split(c, tmp_path)
+    assert list(f.test) == list(range(30, 40)) and len(f.train) == 24 and len(f.val) == 6
+    bad = dict(split, val=split["val"][:-1], train=split["train"] + split["val"][-1:])  # still valid
+    bad["test"], bad["train"] = split["test"][:-1], bad["train"] + split["test"][-1:]  # a 2017 row in train
+    (d / "splits_temporal.json").write_text(json.dumps({"kind": "temporal", "test_periods": ["2017 - 2019"],
+                                                        "folds": {"0": bad}}))
+    with pytest.raises(ValueError):
+        load_temporal_split(c, tmp_path)
+    leak = dict(split, train=split["train"][:-1], val=split["val"] + split["train"][-1:])  # patient 11 in two parts
+    (d / "splits_temporal.json").write_text(json.dumps({"kind": "temporal", "test_periods": ["2017 - 2019"],
+                                                        "folds": {"0": leak}}))
+    with pytest.raises(ValueError):
+        load_temporal_split(c, tmp_path)
