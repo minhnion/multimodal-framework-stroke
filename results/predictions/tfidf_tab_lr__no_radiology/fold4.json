@@ -1,0 +1,49 @@
+{
+  "experiment": "tfidf_tab_lr__no_radiology",
+  "fold": 4,
+  "seed": 0,
+  "threshold": 0.8846133790577481,
+  "val": {
+    "auc": 0.9070558100968242,
+    "auprc": 0.7057869623920969,
+    "f1": 0.30414746543778803,
+    "recall": 0.18032786885245902,
+    "precision": 0.9705882352941176,
+    "specificity": 0.9994930719837783,
+    "accuracy": 0.9299520643265811,
+    "brier": 0.0443294965371922,
+    "threshold": 0.8846133790577481,
+    "n": 6467,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9068941718076188,
+    "auprc": 0.705411355146098,
+    "f1": 0.279969064191802,
+    "recall": 0.16409791477787852,
+    "precision": 0.9526315789473684,
+    "specificity": 0.9992476803477388,
+    "accuracy": 0.9287463646104394,
+    "brier": 0.04366683139962214,
+    "threshold": 0.8846133790577481,
+    "n": 13066,
+    "n_pos": 1103
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tfidf_tab_lr__no_radiology",
+    "display": "TF-IDF + tabular, logistic regression, test: radiology removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "tfidf_tab_lr",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "tfidf_tab_lr",
+    "condition": "no_radiology"
+  },
+  "base": "tfidf_tab_lr",
+  "condition": "no_radiology",
+  "threshold_source": "tfidf_tab_lr (full-text validation rows)"
+}

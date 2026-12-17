@@ -128,6 +128,9 @@ Each trained model predicts the same test rows with a text stream, or both, repl
 | Cross-attention fusion (paper) | modality dropout | 0.9495 (0.9461-0.9532) / 0.8331 | 0.9284 (0.9244-0.9326) / 0.7618 | 0.9206 (0.9158-0.9253) / 0.7787 | 0.8144 (0.8083-0.8207) / 0.3624 |
 | MM-Trans (early fusion) | standard | 0.9491 (0.9456-0.9528) / 0.8274 | 0.9174 (0.9129-0.9220) / 0.7292 | 0.9134 (0.9082-0.9187) / 0.7688 | 0.6373 (0.6293-0.6448) / 0.1677 |
 | MM-Trans (early fusion) | modality dropout | 0.9508 (0.9473-0.9544) / 0.8370 | 0.9289 (0.9249-0.9332) / 0.7631 | 0.9151 (0.9102-0.9202) / 0.7774 | 0.8137 (0.8073-0.8200) / 0.3638 |
+| TF-IDF + tabular, logistic regression | standard | 0.9480 (0.9443-0.9517) / 0.8161 | 0.9073 (0.9019-0.9123) / 0.7044 | 0.9107 (0.9054-0.9163) / 0.7650 | 0.6668 (0.6589-0.6742) / 0.1605 |
+| CatBoost, tabular + TF-IDF SVD | standard | 0.9463 (0.9427-0.9502) / 0.8013 | 0.9045 (0.8992-0.9096) / 0.6830 | 0.9099 (0.9047-0.9153) / 0.7442 | 0.6746 (0.6669-0.6819) / 0.1654 |
+| CatBoost, tabular + TF-IDF SVD | modality dropout | 0.9456 (0.9420-0.9494) / 0.7989 | 0.9238 (0.9194-0.9282) / 0.7088 | 0.9149 (0.9100-0.9200) / 0.7496 | 0.8220 (0.8158-0.8282) / 0.3677 |
 | CatBoost | tabular only | 0.8344 (0.8286-0.8404) / 0.3993 | 0.8344 (0.8286-0.8404) / 0.3993 | 0.8344 (0.8286-0.8404) / 0.3993 | 0.8344 (0.8286-0.8404) / 0.3993 |
 | Strokeformer | tabular only | 0.8285 (0.8225-0.8348) / 0.3865 | 0.8285 (0.8225-0.8348) / 0.3865 | 0.8285 (0.8225-0.8348) / 0.3865 | 0.8285 (0.8225-0.8348) / 0.3865 |
 
@@ -139,26 +142,106 @@ Each trained model predicts the same test rows with a text stream, or both, repl
 | Cross-attention fusion (paper): dropout − standard | Both removed | 0.8144 | 0.6684 | +0.1459 (+0.1393 to +0.1525) | <0.001 | +0.1618 (+0.1530 to +0.1715) |
 | Cross-attention fusion (paper), dropout, no text − CatBoost | Both removed | 0.8144 | 0.8344 | -0.0201 (-0.0230 to -0.0172) | <0.001 | -0.0369 (-0.0428 to -0.0310) |
 | Cross-attention fusion (paper), dropout, no text − Strokeformer | Both removed | 0.8144 | 0.8285 | -0.0141 (-0.0162 to -0.0121) | <0.001 | -0.0241 (-0.0285 to -0.0198) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD | Full text | 0.9495 | 0.9463 | +0.0032 (+0.0010 to +0.0055) | 0.053 | +0.0318 (+0.0260 to +0.0380) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD | Radiology removed | 0.9284 | 0.9045 | +0.0239 (+0.0199 to +0.0283) | <0.001 | +0.0788 (+0.0705 to +0.0875) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD | Clinical removed | 0.9206 | 0.9099 | +0.0107 (+0.0067 to +0.0147) | <0.001 | +0.0345 (+0.0271 to +0.0419) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD | Both removed | 0.8144 | 0.6746 | +0.1398 (+0.1332 to +0.1466) | <0.001 | +0.1970 (+0.1863 to +0.2083) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Full text | 0.9495 | 0.9456 | +0.0040 (+0.0018 to +0.0062) | 0.008 | +0.0342 (+0.0283 to +0.0405) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Radiology removed | 0.9284 | 0.9238 | +0.0046 (+0.0019 to +0.0073) | 0.010 | +0.0530 (+0.0453 to +0.0611) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Clinical removed | 0.9206 | 0.9149 | +0.0056 (+0.0032 to +0.0081) | <0.001 | +0.0291 (+0.0229 to +0.0353) |
+| Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Both removed | 0.8144 | 0.8220 | -0.0077 (-0.0102 to -0.0051) | <0.001 | -0.0053 (-0.0106 to +0.0003) |
 | MM-Trans (early fusion): dropout − standard | Full text | 0.9508 | 0.9491 | +0.0017 (+0.0005 to +0.0029) | 0.112 | +0.0096 (+0.0067 to +0.0127) |
 | MM-Trans (early fusion): dropout − standard | Radiology removed | 0.9289 | 0.9174 | +0.0115 (+0.0093 to +0.0138) | <0.001 | +0.0338 (+0.0294 to +0.0384) |
 | MM-Trans (early fusion): dropout − standard | Clinical removed | 0.9151 | 0.9134 | +0.0017 (-0.0024 to +0.0057) | 0.650 | +0.0086 (+0.0040 to +0.0135) |
 | MM-Trans (early fusion): dropout − standard | Both removed | 0.8137 | 0.6373 | +0.1764 (+0.1693 to +0.1840) | <0.001 | +0.1961 (+0.1855 to +0.2070) |
 | MM-Trans (early fusion), dropout, no text − CatBoost | Both removed | 0.8137 | 0.8344 | -0.0207 (-0.0235 to -0.0179) | <0.001 | -0.0355 (-0.0412 to -0.0296) |
 | MM-Trans (early fusion), dropout, no text − Strokeformer | Both removed | 0.8137 | 0.8285 | -0.0148 (-0.0167 to -0.0128) | <0.001 | -0.0227 (-0.0271 to -0.0187) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD | Full text | 0.9508 | 0.9463 | +0.0045 (+0.0025 to +0.0067) | 0.002 | +0.0358 (+0.0297 to +0.0417) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD | Radiology removed | 0.9289 | 0.9045 | +0.0244 (+0.0204 to +0.0287) | <0.001 | +0.0801 (+0.0711 to +0.0890) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD | Clinical removed | 0.9151 | 0.9099 | +0.0052 (+0.0012 to +0.0095) | 0.236 | +0.0332 (+0.0259 to +0.0406) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD | Both removed | 0.8137 | 0.6746 | +0.1391 (+0.1323 to +0.1460) | <0.001 | +0.1984 (+0.1873 to +0.2100) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Full text | 0.9508 | 0.9456 | +0.0052 (+0.0032 to +0.0074) | <0.001 | +0.0381 (+0.0321 to +0.0443) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Radiology removed | 0.9289 | 0.9238 | +0.0052 (+0.0025 to +0.0080) | 0.006 | +0.0543 (+0.0462 to +0.0622) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Clinical removed | 0.9151 | 0.9149 | +0.0002 (-0.0025 to +0.0028) | 0.727 | +0.0277 (+0.0214 to +0.0343) |
+| MM-Trans (early fusion), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Both removed | 0.8137 | 0.8220 | -0.0083 (-0.0108 to -0.0057) | <0.001 | -0.0039 (-0.0091 to +0.0019) |
+| CatBoost, tabular + TF-IDF SVD: dropout − standard | Full text | 0.9456 | 0.9463 | -0.0008 (-0.0020 to +0.0006) | 0.254 | -0.0024 (-0.0056 to +0.0008) |
+| CatBoost, tabular + TF-IDF SVD: dropout − standard | Radiology removed | 0.9238 | 0.9045 | +0.0193 (+0.0160 to +0.0228) | <0.001 | +0.0258 (+0.0211 to +0.0307) |
+| CatBoost, tabular + TF-IDF SVD: dropout − standard | Clinical removed | 0.9149 | 0.9099 | +0.0051 (+0.0010 to +0.0091) | 0.013 | +0.0054 (-0.0002 to +0.0107) |
+| CatBoost, tabular + TF-IDF SVD: dropout − standard | Both removed | 0.8220 | 0.6746 | +0.1474 (+0.1404 to +0.1546) | <0.001 | +0.2023 (+0.1909 to +0.2130) |
+
+## Table 7. Ablations (E9)
+
+Main method and its variants (tabular encoder: Strokeformer blocks at random initialisation, frozen; a trained MLP in place of the Strokeformer), and concatenation with the projected [CLS] state or an attention-pooled text vector (learned query). Ablations have one seed; the comparison with the main method pairs it with each of its seeds.
+
+| Modality | Model | Seeds | AUC | Pooled AUC (95% CI) | AUPRC | F1 | Recall | Precision | Accuracy | Specificity | Val AUC | Trainable params | DeLong p vs MM-Trans (early fusion) | ΔAUC (MM-Trans (early fusion) − row), 95% CI |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tab + Text | **MM-Trans (early fusion)** | 3 | 0.9505 ± 0.0015 | 0.9491 (0.9456-0.9528) | 0.8358 ± 0.0094 | 0.7971 ± 0.0111 | 0.7459 ± 0.0185 | 0.8564 ± 0.0180 | 0.9680 ± 0.0018 | 0.9885 ± 0.0018 | 0.9502 ± 0.0038 | 3.11M | reference | - |
+| Tab + Text | MM-Trans, Strokeformer blocks random-init (frozen) | 1 | 0.9511 ± 0.0028 | 0.9494 (0.9456-0.9533) | 0.8383 ± 0.0118 | 0.8000 ± 0.0092 | 0.7476 ± 0.0186 | 0.8608 ± 0.0134 | 0.9686 ± 0.0014 | 0.9889 ± 0.0014 | 0.9507 ± 0.0044 | 3.11M | 0.895 | -0.0017 to +0.0012 |
+| Tab + Text | MM-Trans, MLP tabular encoder | 1 | 0.9504 ± 0.0039 | 0.9484 (0.9447-0.9522) | 0.8343 ± 0.0116 | 0.7973 ± 0.0114 | 0.7492 ± 0.0078 | 0.8525 ± 0.0273 | 0.9679 ± 0.0024 | 0.9880 ± 0.0027 | 0.9496 ± 0.0035 | 2.01M | 0.642 | -0.0010 to +0.0024 |
+| Tab + Text | Feature concatenation | 3 | 0.9272 ± 0.0021 | 0.9266 (0.9226-0.9309) | 0.7062 ± 0.0159 | 0.6721 ± 0.0183 | 0.6561 ± 0.0353 | 0.6919 ± 0.0383 | 0.9461 ± 0.0045 | 0.9727 ± 0.0065 | 0.9259 ± 0.0059 | 1.54M | <0.001 | +0.0201 to +0.0250 |
+| Tab + Text | Feature concatenation, attention-pooled text | 1 | 0.9516 ± 0.0010 | 0.9509 (0.9475-0.9546) | 0.8322 ± 0.0121 | 0.8005 ± 0.0130 | 0.7478 ± 0.0150 | 0.8615 ± 0.0191 | 0.9686 ± 0.0023 | 0.9889 ± 0.0018 | 0.9508 ± 0.0055 | 1.81M | 0.299 | -0.0032 to -0.0005 |
+
+| Comparison | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p | ΔAUPRC (A − B), 95% CI |
+|---|---|---|---|---|---|
+| Feature concatenation, attention-pooled text − Feature concatenation | 0.9509 | 0.9266 | +0.0243 (+0.0218 to +0.0268) | <0.001 | +0.1252 (+0.1162 to +0.1346) |
 
 ## Table 6. External validation on eICU (no free text: both streams are placeholders)
 
-Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 threshold, unchanged. Averaged probability: the mean over all runs of a model; CIs and the paired ΔAUC from 2000 patient-level bootstrap resamples; DeLong on the averaged probabilities.
+Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 threshold, unchanged. Averaged probability: the mean over all runs of a model; CIs and the paired ΔAUC from 2000 patient-level bootstrap resamples; DeLong on the averaged probabilities. Every eICU row has the both-removed text, so the classical text + tabular models predict without text too (text-only models give every row one score and are left out).
 
 | Model | Runs | AUC (mean ± sd over runs) | AUC of averaged probability (95% CI) | AUPRC of averaged probability (95% CI) | F1 | Recall | Precision | Specificity | ΔAUC (MM-Trans (early fusion) − row), 95% CI | DeLong p vs MM-Trans (early fusion) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | CatBoost | 5 | 0.8000 ± 0.0039 | 0.8048 (0.8003-0.8093) | 0.2812 (0.2726-0.2905) | 0.3218 ± 0.0089 | 0.3382 ± 0.0810 | 0.3222 ± 0.0411 | 0.9481 ± 0.0249 | -0.1584 (-0.1643 to -0.1524) | <0.001 |
 | LightGBM | 5 | 0.7994 ± 0.0031 | 0.8038 (0.7993-0.8084) | 0.2827 (0.2738-0.2921) | 0.3279 ± 0.0088 | 0.3461 ± 0.0510 | 0.3177 ± 0.0256 | 0.9479 ± 0.0140 | -0.1574 (-0.1632 to -0.1516) | <0.001 |
 | Strokeformer | 15 | 0.7923 ± 0.0018 | 0.7971 (0.7924-0.8018) | 0.2713 (0.2628-0.2807) | 0.3257 ± 0.0057 | 0.4000 ± 0.0541 | 0.2808 ± 0.0292 | 0.9275 ± 0.0193 | -0.1507 (-0.1564 to -0.1451) | <0.001 |
+| TF-IDF + tabular, logistic regression | 5 | 0.6744 ± 0.0071 | 0.6725 (0.6669-0.6781) | 0.1204 (0.1166-0.1245) | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 1.0000 ± 0.0000 | -0.0261 (-0.0282 to -0.0241) | <0.001 |
+| CatBoost, tabular + TF-IDF SVD | 5 | 0.6845 ± 0.0164 | 0.6952 (0.6899-0.7004) | 0.1340 (0.1298-0.1389) | 0.0000 ± 0.0001 | 0.0000 ± 0.0000 | 0.2000 ± 0.4472 | 1.0000 ± 0.0000 | -0.0488 (-0.0515 to -0.0461) | <0.001 |
+| CatBoost, tabular + TF-IDF SVD, modality dropout | 5 | 0.7906 ± 0.0012 | 0.7924 (0.7879-0.7970) | 0.2467 (0.2391-0.2552) | 0.1303 ± 0.0630 | 0.0811 ± 0.0447 | 0.4370 ± 0.0595 | 0.9920 ± 0.0052 | -0.1460 (-0.1515 to -0.1406) | <0.001 |
 | Cross-attention fusion (paper) | 15 | 0.6575 ± 0.0215 | 0.6844 (0.6788-0.6900) | 0.1461 (0.1406-0.1520) | 0.0307 ± 0.0584 | 0.0265 ± 0.0587 | 0.1790 ± 0.1888 | 0.9921 ± 0.0210 | -0.0380 (-0.0398 to -0.0362) | <0.001 |
 | Cross-attention fusion (paper), modality dropout | 15 | 0.7797 ± 0.0044 | 0.7857 (0.7812-0.7904) | 0.2490 (0.2410-0.2577) | 0.1494 ± 0.0832 | 0.1127 ± 0.1042 | 0.4019 ± 0.1356 | 0.9857 ± 0.0207 | -0.1393 (-0.1444 to -0.1344) | <0.001 |
 | **MM-Trans (early fusion)** | 15 | 0.6276 ± 0.0463 | 0.6464 (0.6405-0.6522) | 0.1214 (0.1168-0.1263) | 0.0293 ± 0.0455 | 0.0192 ± 0.0315 | 0.1229 ± 0.1366 | 0.9950 ± 0.0084 | - | - |
 | MM-Trans (early fusion), modality dropout | 15 | 0.7820 ± 0.0066 | 0.7898 (0.7853-0.7944) | 0.2527 (0.2446-0.2616) | 0.1406 ± 0.1103 | 0.1102 ± 0.1117 | 0.4938 ± 0.1813 | 0.9861 ± 0.0179 | -0.1434 (-0.1487 to -0.1382) | <0.001 |
+
+### Operating point for rows without text
+
+Mean ± sd over runs. Full-text validation: the run's own threshold. No-text validation: a second threshold, F1-optimal on the run's MIMIC-IV validation rows with both streams removed (whether a row has any text is known at prediction time; no eICU label is used).
+
+| Model | Threshold | F1 | Recall | Precision | Specificity |
+|---|---|---|---|---|---|
+| CatBoost | own (tabular only) | 0.3218 ± 0.0089 | 0.3382 ± 0.0810 | 0.3222 ± 0.0411 | 0.9481 ± 0.0249 |
+| LightGBM | own (tabular only) | 0.3279 ± 0.0088 | 0.3461 ± 0.0510 | 0.3177 ± 0.0256 | 0.9479 ± 0.0140 |
+| Strokeformer | own (tabular only) | 0.3257 ± 0.0057 | 0.4000 ± 0.0541 | 0.2808 ± 0.0292 | 0.9275 ± 0.0193 |
+| TF-IDF + tabular, logistic regression | full-text validation | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 1.0000 ± 0.0000 |
+| TF-IDF + tabular, logistic regression | no-text validation | 0.1943 ± 0.0064 | 0.3300 ± 0.0723 | 0.1407 ± 0.0114 | 0.8585 ± 0.0442 |
+| CatBoost, tabular + TF-IDF SVD | full-text validation | 0.0000 ± 0.0001 | 0.0000 ± 0.0000 | 0.2000 ± 0.4472 | 1.0000 ± 0.0000 |
+| CatBoost, tabular + TF-IDF SVD | no-text validation | 0.1860 ± 0.0271 | 0.2895 ± 0.1105 | 0.1455 ± 0.0098 | 0.8811 ± 0.0491 |
+| CatBoost, tabular + TF-IDF SVD, modality dropout | full-text validation | 0.1303 ± 0.0630 | 0.0811 ± 0.0447 | 0.4370 ± 0.0595 | 0.9920 ± 0.0052 |
+| CatBoost, tabular + TF-IDF SVD, modality dropout | no-text validation | 0.3152 ± 0.0088 | 0.3840 ± 0.0638 | 0.2732 ± 0.0234 | 0.9282 ± 0.0195 |
+| Cross-attention fusion (paper) | full-text validation | 0.0307 ± 0.0584 | 0.0265 ± 0.0587 | 0.1790 ± 0.1888 | 0.9921 ± 0.0210 |
+| Cross-attention fusion (paper) | no-text validation | 0.1905 ± 0.0190 | 0.2562 ± 0.0429 | 0.1557 ± 0.0250 | 0.9005 ± 0.0323 |
+| Cross-attention fusion (paper), modality dropout | full-text validation | 0.1494 ± 0.0832 | 0.1127 ± 0.1042 | 0.4019 ± 0.1356 | 0.9857 ± 0.0207 |
+| Cross-attention fusion (paper), modality dropout | no-text validation | 0.3041 ± 0.0093 | 0.4059 ± 0.0442 | 0.2461 ± 0.0214 | 0.9129 ± 0.0195 |
+| MM-Trans (early fusion) | full-text validation | 0.0293 ± 0.0455 | 0.0192 ± 0.0315 | 0.1229 ± 0.1366 | 0.9950 ± 0.0084 |
+| MM-Trans (early fusion) | no-text validation | 0.1689 ± 0.0214 | 0.2327 ± 0.0620 | 0.1374 ± 0.0180 | 0.8971 ± 0.0341 |
+| MM-Trans (early fusion), modality dropout | full-text validation | 0.1406 ± 0.1103 | 0.1102 ± 0.1117 | 0.4938 ± 0.1813 | 0.9861 ± 0.0179 |
+| MM-Trans (early fusion), modality dropout | no-text validation | 0.3084 ± 0.0092 | 0.4010 ± 0.0444 | 0.2543 ± 0.0243 | 0.9176 ± 0.0168 |
+
+### Comparisons on eICU
+
+Averaged probabilities; paired bootstrap CIs on the resamples above; DeLong p.
+
+| Comparison | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p | ΔAUPRC (A − B), 95% CI |
+|---|---|---|---|---|---|
+| Cross-attention fusion (paper), modality dropout − Cross-attention fusion (paper) | 0.7857 | 0.6844 | +0.1014 (+0.0972 to +0.1056) | <0.001 | +0.1029 (+0.0976 to +0.1084) |
+| Cross-attention fusion (paper), modality dropout − CatBoost | 0.7857 | 0.8048 | -0.0191 (-0.0210 to -0.0172) | <0.001 | -0.0322 (-0.0357 to -0.0288) |
+| Cross-attention fusion (paper), modality dropout − Strokeformer | 0.7857 | 0.7971 | -0.0113 (-0.0125 to -0.0102) | <0.001 | -0.0224 (-0.0248 to -0.0198) |
+| Cross-attention fusion (paper), modality dropout − CatBoost, tabular + TF-IDF SVD | 0.7857 | 0.6952 | +0.0906 (+0.0864 to +0.0949) | <0.001 | +0.1149 (+0.1091 to +0.1214) |
+| Cross-attention fusion (paper), modality dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | 0.7857 | 0.7924 | -0.0066 (-0.0083 to -0.0050) | <0.001 | +0.0022 (-0.0013 to +0.0056) |
+| MM-Trans (early fusion), modality dropout − MM-Trans (early fusion) | 0.7898 | 0.6464 | +0.1434 (+0.1382 to +0.1487) | <0.001 | +0.1313 (+0.1248 to +0.1380) |
+| MM-Trans (early fusion), modality dropout − CatBoost | 0.7898 | 0.8048 | -0.0150 (-0.0168 to -0.0133) | <0.001 | -0.0285 (-0.0318 to -0.0252) |
+| MM-Trans (early fusion), modality dropout − Strokeformer | 0.7898 | 0.7971 | -0.0073 (-0.0083 to -0.0063) | <0.001 | -0.0186 (-0.0208 to -0.0162) |
+| MM-Trans (early fusion), modality dropout − CatBoost, tabular + TF-IDF SVD | 0.7898 | 0.6952 | +0.0946 (+0.0903 to +0.0990) | <0.001 | +0.1187 (+0.1127 to +0.1253) |
+| MM-Trans (early fusion), modality dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | 0.7898 | 0.7924 | -0.0026 (-0.0042 to -0.0010) | 0.001 | +0.0060 (+0.0025 to +0.0092) |
 
 ## All finished models
 
@@ -197,6 +280,16 @@ Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 th
 | Tab + Text | MM-Trans (early fusion), radiology text only | 3 | 0.9257 ± 0.0028 | 0.9247 (0.9199-0.9293) | 0.7977 ± 0.0071 | 0.7733 ± 0.0101 | 0.6975 ± 0.0187 | 0.8682 ± 0.0169 | 0.9656 ± 0.0014 | 0.9902 ± 0.0016 | 0.9265 ± 0.0056 | 3.11M |
 | Tab + Text | Cross-attention fusion (paper), modality dropout | 3 | 0.9502 ± 0.0026 | 0.9495 (0.9461-0.9532) | 0.8360 ± 0.0105 | 0.7963 ± 0.0113 | 0.7445 ± 0.0283 | 0.8574 ± 0.0226 | 0.9680 ± 0.0016 | 0.9885 ± 0.0025 | 0.9502 ± 0.0044 | 1.81M |
 | Tab + Text | MM-Trans (early fusion), modality dropout | 3 | 0.9515 ± 0.0022 | 0.9508 (0.9473-0.9544) | 0.8397 ± 0.0082 | 0.8014 ± 0.0074 | 0.7462 ± 0.0166 | 0.8662 ± 0.0209 | 0.9689 ± 0.0014 | 0.9893 ± 0.0021 | 0.9513 ± 0.0039 | 3.11M |
+| Tab + Text | MM-Trans, Strokeformer blocks random-init (frozen) | 1 | 0.9511 ± 0.0028 | 0.9494 (0.9456-0.9533) | 0.8383 ± 0.0118 | 0.8000 ± 0.0092 | 0.7476 ± 0.0186 | 0.8608 ± 0.0134 | 0.9686 ± 0.0014 | 0.9889 ± 0.0014 | 0.9507 ± 0.0044 | 3.11M |
+| Tab + Text | MM-Trans, MLP tabular encoder | 1 | 0.9504 ± 0.0039 | 0.9484 (0.9447-0.9522) | 0.8343 ± 0.0116 | 0.7973 ± 0.0114 | 0.7492 ± 0.0078 | 0.8525 ± 0.0273 | 0.9679 ± 0.0024 | 0.9880 ± 0.0027 | 0.9496 ± 0.0035 | 2.01M |
+| Tab + Text | Feature concatenation, attention-pooled text | 1 | 0.9516 ± 0.0010 | 0.9509 (0.9475-0.9546) | 0.8322 ± 0.0121 | 0.8005 ± 0.0130 | 0.7478 ± 0.0150 | 0.8615 ± 0.0191 | 0.9686 ± 0.0023 | 0.9889 ± 0.0018 | 0.9508 ± 0.0055 | 1.81M |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, modality dropout | 1 | 0.9458 ± 0.0024 | 0.9456 (0.9420-0.9494) | 0.8005 ± 0.0120 | 0.7499 ± 0.0137 | 0.7206 ± 0.0414 | 0.7857 ± 0.0459 | 0.9596 ± 0.0029 | 0.9815 ± 0.0057 | 0.9446 ± 0.0079 | - |
+| Tab + Text | TF-IDF + tabular, logistic regression, test: radiology removed | 1 | 0.9075 ± 0.0079 | 0.9073 (0.9019-0.9123) | 0.7050 ± 0.0094 | 0.4380 ± 0.0916 | 0.2930 ± 0.0757 | 0.9124 ± 0.0249 | 0.9380 ± 0.0053 | 0.9972 ± 0.0013 | 0.9048 ± 0.0068 | - |
+| Tab + Text | TF-IDF + tabular, logistic regression, test: clinical removed | 1 | 0.9116 ± 0.0021 | 0.9107 (0.9054-0.9163) | 0.7661 ± 0.0067 | 0.7295 ± 0.0192 | 0.6468 ± 0.0461 | 0.8413 ± 0.0362 | 0.9598 ± 0.0012 | 0.9885 ± 0.0036 | 0.9101 ± 0.0053 | - |
+| Tab + Text | TF-IDF + tabular, logistic regression, test: both removed | 1 | 0.6672 ± 0.0076 | 0.6668 (0.6589-0.6742) | 0.1625 ± 0.0103 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.9158 ± 0.0006 | 1.0000 ± 0.0000 | 0.6615 ± 0.0066 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, test: radiology removed | 1 | 0.9047 ± 0.0082 | 0.9045 (0.8992-0.9096) | 0.6838 ± 0.0187 | 0.4131 ± 0.0881 | 0.2735 ± 0.0845 | 0.8990 ± 0.0321 | 0.9361 ± 0.0053 | 0.9970 ± 0.0019 | 0.9040 ± 0.0068 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, test: clinical removed | 1 | 0.9118 ± 0.0031 | 0.9099 (0.9047-0.9153) | 0.7494 ± 0.0053 | 0.7057 ± 0.0170 | 0.6188 ± 0.0448 | 0.8257 ± 0.0342 | 0.9567 ± 0.0011 | 0.9877 ± 0.0039 | 0.9108 ± 0.0071 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, test: both removed | 1 | 0.6746 ± 0.0174 | 0.6746 (0.6669-0.6819) | 0.1667 ± 0.0185 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.0000 ± 0.0000 | 0.9158 ± 0.0006 | 1.0000 ± 0.0000 | 0.6675 ± 0.0140 | - |
 | Tab + Text | Cross-attention fusion (paper), test: radiology removed | 3 | 0.9176 ± 0.0039 | 0.9170 (0.9127-0.9215) | 0.7330 ± 0.0124 | 0.6499 ± 0.0283 | 0.5199 ± 0.0425 | 0.8722 ± 0.0229 | 0.9531 ± 0.0023 | 0.9929 ± 0.0020 | 0.9131 ± 0.0064 | - |
 | Tab + Text | Cross-attention fusion (paper), test: clinical removed | 3 | 0.9121 ± 0.0087 | 0.9109 (0.9058-0.9161) | 0.7729 ± 0.0118 | 0.7538 ± 0.0273 | 0.7112 ± 0.0189 | 0.8067 ± 0.0662 | 0.9606 ± 0.0073 | 0.9835 ± 0.0093 | 0.9117 ± 0.0073 | - |
 | Tab + Text | Cross-attention fusion (paper), test: both removed | 3 | 0.6674 ± 0.0313 | 0.6684 (0.6604-0.6759) | 0.2044 ± 0.0364 | 0.0404 ± 0.0736 | 0.0293 ± 0.0606 | 0.2885 ± 0.3601 | 0.9130 ± 0.0108 | 0.9942 ± 0.0170 | 0.6609 ± 0.0264 | - |
@@ -209,3 +302,6 @@ Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 th
 | Tab + Text | MM-Trans (early fusion), modality dropout, test: radiology removed | 3 | 0.9295 ± 0.0016 | 0.9289 (0.9249-0.9332) | 0.7692 ± 0.0083 | 0.7242 ± 0.0133 | 0.6314 ± 0.0276 | 0.8511 ± 0.0244 | 0.9596 ± 0.0015 | 0.9897 ± 0.0024 | 0.9283 ± 0.0052 | - |
 | Tab + Text | MM-Trans (early fusion), modality dropout, test: clinical removed | 3 | 0.9155 ± 0.0091 | 0.9151 (0.9102-0.9202) | 0.7798 ± 0.0151 | 0.7545 ± 0.0231 | 0.7005 ± 0.0245 | 0.8233 ± 0.0718 | 0.9614 ± 0.0059 | 0.9854 ± 0.0080 | 0.9145 ± 0.0099 | - |
 | Tab + Text | MM-Trans (early fusion), modality dropout, test: both removed | 3 | 0.8150 ± 0.0092 | 0.8137 (0.8073-0.8200) | 0.3675 ± 0.0139 | 0.1922 ± 0.1384 | 0.1402 ± 0.1233 | 0.6278 ± 0.1528 | 0.9161 ± 0.0052 | 0.9874 ± 0.0156 | 0.8124 ± 0.0052 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, modality dropout, test: radiology removed | 1 | 0.9239 ± 0.0038 | 0.9238 (0.9194-0.9282) | 0.7103 ± 0.0181 | 0.6295 ± 0.0427 | 0.5196 ± 0.0683 | 0.8106 ± 0.0428 | 0.9490 ± 0.0030 | 0.9885 ± 0.0041 | 0.9224 ± 0.0083 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, modality dropout, test: clinical removed | 1 | 0.9150 ± 0.0049 | 0.9149 (0.9100-0.9200) | 0.7507 ± 0.0070 | 0.7115 ± 0.0120 | 0.6708 ± 0.0486 | 0.7637 ± 0.0527 | 0.9543 ± 0.0029 | 0.9803 ± 0.0069 | 0.9101 ± 0.0091 | - |
+| Tab + Text | CatBoost, tabular + TF-IDF SVD, modality dropout, test: both removed | 1 | 0.8223 ± 0.0114 | 0.8220 (0.8158-0.8282) | 0.3685 ± 0.0178 | 0.1831 ± 0.0894 | 0.1145 ± 0.0649 | 0.6061 ± 0.1006 | 0.9181 ± 0.0009 | 0.9920 ± 0.0057 | 0.8180 ± 0.0046 | - |

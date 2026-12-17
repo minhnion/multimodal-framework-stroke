@@ -1,0 +1,49 @@
+{
+  "experiment": "catboost_tfidf__no_text",
+  "fold": 3,
+  "seed": 0,
+  "threshold": 0.7756426621425401,
+  "val": {
+    "auc": 0.6710849009923259,
+    "auprc": 0.1767598568530695,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.915995746620082,
+    "brier": 0.08318632892880966,
+    "threshold": 0.7756426621425401,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.6880472143964208,
+    "auprc": 0.17988585462841278,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9154301529945414,
+    "brier": 0.08375685976371822,
+    "threshold": 0.7756426621425401,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "catboost_tfidf__no_text",
+    "display": "CatBoost, tabular + TF-IDF SVD, test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "catboost_tfidf",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "catboost_tfidf",
+    "condition": "no_text"
+  },
+  "base": "catboost_tfidf",
+  "condition": "no_text",
+  "threshold_source": "catboost_tfidf (full-text validation rows)"
+}

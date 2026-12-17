@@ -42,6 +42,8 @@ SEED = 42
 CLINICAL_PLACEHOLDER = "no clinical history"
 RADIOLOGY_PLACEHOLDER = "no radiology report"
 MASK_MARK = "[MASK]"  # de-identification marker written by the data builder
+# The cohort's model text, as written by the data builder (stroke_data.text.build_model_text).
+MODEL_TEXT = "clinical: {clinical} [SEP] radiology: {radiology}"
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,11 @@ class FusionArch:
     head_dropout: float = 0.2
     mmtrans_layers: int = 2  # MM-Trans baseline: joint transformer depth
     text_dropout: float = 0.1  # dropout on projected text tokens
+    # E9 ablation `mmtrans_tabmlp` (specs/03): MLP tabular encoder giving one token of the Strokeformer width
+    mlp_hidden: int = 256
+    mlp_cat_embedding: int = 8
+    mlp_dropout: float = 0.1
+    mlp_out: int = 192
 
 
 @dataclass(frozen=True)

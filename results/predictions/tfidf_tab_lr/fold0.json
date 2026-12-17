@@ -29,7 +29,19 @@
     "n": 13006,
     "n_pos": 1101
   },
-  "eicu": null,
+  "eicu": {
+    "auc": 0.6811265686359533,
+    "auprc": 0.12538180642907032,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.06302384576687967,
+    "threshold": 0.7505988973943489,
+    "n": 155986,
+    "n_pos": 10018
+  },
   "spec": {
     "name": "tfidf_tab_lr",
     "display": "TF-IDF + tabular, logistic regression",
@@ -143,5 +155,9 @@
       "seconds": 187.1
     }
   ],
-  "seconds": 1255.9
+  "seconds": 1255.9,
+  "eicu_from_checkpoint": {
+    "check_rows": 256,
+    "max_gap": 0.0
+  }
 }

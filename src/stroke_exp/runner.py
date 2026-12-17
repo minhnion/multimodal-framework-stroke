@@ -14,6 +14,8 @@ fold 0 in results/temporal/<setting>/. eICU is predicted only in setting R with 
 E6 (specs/03): `<model>_mdrop` trains with modality dropout (config.MODALITY_DROPOUT); the "removal"
 family `<model>__<condition>` takes a trained model's checkpoint and predicts the same validation and
 test rows with text removed (config.REMOVAL_CONDITIONS), at the trained model's own threshold.
+Step 5b: the same for the classical text + tabular references (CLASSIC_REMOVAL_BASES), whose model
+is refitted at its selected grid point (text_pipeline); that refit also gives their eICU predictions.
 """
 
 from __future__ import annotations
@@ -58,6 +60,8 @@ TEXT_STREAMS = ("clinical", "radiology")  # E5 store variants
 FUSION_DISPLAY = {"crossattn": "Cross-attention fusion (paper)", "mmtrans": "MM-Trans (early fusion)"}
 REMOVAL_LABELS = {"no_radiology": "radiology removed", "no_clinical": "clinical removed", "no_text": "both removed"}
 DROPOUT_BASES = [m for m in FUSION_DISPLAY] + [f"{m}_mdrop" for m in FUSION_DISPLAY]  # E6 models tested with text removed
+# step 5b: the classical references (and CatBoost + TF-IDF trained with modality dropout), tested the same way
+CLASSIC_REMOVAL_BASES = list(textbase.PIPELINE_KINDS) + ["catboost_tfidf_mdrop"]
 
 _EXPS = [
     Exp("lr", "Logistic Regression", "Tabular", "classic", "lr"),
@@ -93,10 +97,19 @@ _EXPS = [
     # E6 (specs/03): modality dropout during training
     *[Exp(f"{m}_mdrop", f"{d}, modality dropout", "Tab + Text", "fusion_nn", m, MAIN_ENCODER, dropout=True)
       for m, d in FUSION_DISPLAY.items()],
+    # E9 ablations of the main method (trimmed plan, specs/03)
+    Exp("mmtrans_tabrand", "MM-Trans, Strokeformer blocks random-init (frozen)", "Tab + Text", "fusion_nn",
+        "mmtrans_tabrand", MAIN_ENCODER),
+    Exp("mmtrans_tabmlp", "MM-Trans, MLP tabular encoder", "Tab + Text", "fusion_nn", "mmtrans_tabmlp", MAIN_ENCODER),
+    Exp("concat_attnpool", "Feature concatenation, attention-pooled text", "Tab + Text", "fusion_nn", "concat_attnpool",
+        MAIN_ENCODER),
+    # classical reference trained with the same modality dropout (step 5b, specs/03)
+    Exp("catboost_tfidf_mdrop", "CatBoost, tabular + TF-IDF SVD, modality dropout", "Tab + Text", "classic_text",
+        "catboost_tfidf", dropout=True),
 ]
 _EXPS += [Exp(f"{b.name}__{c}", f"{b.display}, test: {REMOVAL_LABELS[c]}", "Tab + Text", "removal", b.model, b.encoder,
               base=b.name, condition=c)
-          for b in _EXPS if b.name in DROPOUT_BASES for c in REMOVAL_CONDITIONS]
+          for b in _EXPS if b.name in DROPOUT_BASES + CLASSIC_REMOVAL_BASES for c in REMOVAL_CONDITIONS]
 EXPERIMENTS = {e.name: e for e in _EXPS}
 GROUPS = {
     "classic": ["lr", "svm", "rf", "xgboost", "lightgbm", "catboost"],
@@ -107,11 +120,12 @@ GROUPS = {
     "shortcut": ["flag_radiology", "catboost_flags"],
     "classic_text": ["tfidf_lr", "tfidf_tab_lr", "catboost_tfidf"],
     "streams": [f"{m}_{v}" for m in (f"text_{MAIN_ENCODER}", "crossattn", "mmtrans") for v in TEXT_STREAMS],
-    "dropout": [f"{m}_mdrop" for m in FUSION_DISPLAY],
-    "removal": [f"{b}__{c}" for b in DROPOUT_BASES for c in REMOVAL_CONDITIONS],
+    "dropout": [f"{m}_mdrop" for m in FUSION_DISPLAY] + ["catboost_tfidf_mdrop"],
+    "ablation": ["mmtrans_tabrand", "mmtrans_tabmlp", "concat_attnpool"],
+    "removal": [f"{b}__{c}" for b in DROPOUT_BASES + CLASSIC_REMOVAL_BASES for c in REMOVAL_CONDITIONS],
 }
 GROUPS["all"] = [n for g in ("classic", "shortcut", "classic_text", "tabular_dl", "text", "fusion", "late", "streams",
-                             "dropout", "removal") for n in GROUPS[g]]
+                             "dropout", "removal", "ablation") for n in GROUPS[g]]
 
 
 # Shared state ----------------------------------------------------------------------------------
@@ -291,7 +305,16 @@ def _run_classic_text(ctx, exp, fold, device, log, seed=0):
     texts = {s: f["text"] for s, f in frames.items()}
     flags = {s: f[textbase.FLAGS].fillna(0).to_numpy(dtype=np.float32) for s, f in frames.items()}
     y = {"train": ctx.mimic.y[fold.train], "val": ctx.mimic.y[fold.val]}
-    return textbase.run(exp.model, texts, flags, prep, A, y, run_seed(fold, seed), log)
+    train_aug = None
+    if exp.dropout:  # every training row once per dropout condition, weighted by its probability
+        train_aug = [(textbase.condition_texts(frames["train"], c), MODALITY_DROPOUT[c]) for c in MODALITY_DROPOUT]
+    preds, info = textbase.run(exp.model, texts, flags, prep, A, y, run_seed(fold, seed), log, train_aug=train_aug)
+    pipe = info.pop("_pipeline", None)
+    if pipe is not None:  # kept for the removal runs and eICU (text_pipeline)
+        ckpt = ctx.ckpt_path(exp.name, fold.k, seed, ".pkl")
+        ckpt.parent.mkdir(parents=True, exist_ok=True)
+        pd.to_pickle({"pipeline": pipe, "max_gap": 0.0}, ckpt)
+    return preds, info
 
 
 def _run_rule(ctx, exp, fold, device, log, seed=0):
@@ -426,6 +449,44 @@ def _load_nn(ctx: Context, exp: Exp, fold: Fold, seed: int, prep: TabularPreproc
     return model.to(device).eval()
 
 
+def text_pipeline(ctx: Context, exp: Exp, fold: Fold, log=print) -> textbase.TextPipeline:
+    """Step 5b: the fitted model of a classical text + tabular run (seed 0), which is not saved at training.
+    It is refitted on the fold's training rows at the grid point in the run's summary, saved as the
+    run's checkpoint, and reused. Either way it must reproduce the run's saved validation and test
+    predictions."""
+    summ = ctx.pred_path(exp.name, fold.k).with_suffix(".json")
+    if not summ.exists():
+        raise FileNotFoundError(f"{exp.name} fold {fold.k} has not run")
+    prep, A = _tab_arrays(ctx, fold, eicu=False)
+    frames = _split_frames(ctx, fold)
+    ckpt = ctx.ckpt_path(exp.name, fold.k, 0, ".pkl")
+    if ckpt.exists():
+        pipe = pd.read_pickle(ckpt)["pipeline"]
+    elif exp.dropout:
+        raise FileNotFoundError(f"{exp.name} fold {fold.k}: no saved model {ckpt} (a dropout model is not refitted)")
+    else:
+        params = json.loads(summ.read_text())["params"]
+        t = time.time()
+        pipe = textbase.fit_pipeline(exp.model, params, {s: frames[s]["text"] for s in ("train", "val")}, prep,
+                                     {s: A[s] for s in ("train", "val")},
+                                     {"train": ctx.mimic.y[fold.train], "val": ctx.mimic.y[fold.val]}, run_seed(fold, 0))
+        log(f"    {exp.name} fold {fold.k}: refitted at {params} ({time.time() - t:.0f}s)")
+    saved = pd.read_pickle(ctx.pred_path(exp.name, fold.k))
+    gap = 0.0
+    for s in ("val", "test"):
+        p = pipe.predict(frames[s]["text"], *A[s])
+        ref = saved[saved.split == s].set_index("row").prob.reindex(getattr(fold, s)).to_numpy()
+        gap = max(gap, float(np.max(np.abs(ref - p))))
+    if not gap <= 1e-4:
+        raise ValueError(f"{exp.name} fold {fold.k}: refitted model differs from the saved predictions "
+                         f"(max gap {gap:.2e})")
+    if not ckpt.exists():
+        ckpt.parent.mkdir(parents=True, exist_ok=True)
+        pd.to_pickle({"pipeline": pipe, "max_gap": gap}, ckpt)
+    log(f"    {exp.name} fold {fold.k}: reproduces its saved predictions (max gap {gap:.1e})")
+    return pipe
+
+
 def _run_removal(ctx, exp, fold, device, log, seed=0):
     """E6: the trained model `exp.base` (same fold and seed) predicts the validation and test rows with
     text removed. Nothing is trained; the threshold stays the trained model's own (full-text validation)."""
@@ -434,11 +495,16 @@ def _run_removal(ctx, exp, fold, device, log, seed=0):
     if not summ.exists():
         raise FileNotFoundError(f"{exp.name} needs {base.name} fold {fold.k} seed {seed} first")
     prep, A = _tab_arrays(ctx, fold, eicu=False)
-    src = {s: ctx.text_source(base.encoder, exp.condition, getattr(fold, s)) for s in ("val", "test")}
-    model = _load_nn(ctx, base, fold, seed, prep, src["val"][0].hidden, device)
-    cfg = SETTINGS.train
-    preds = {s: predict(model, RowDataset(*A[s], ctx.mimic.y[getattr(fold, s)], *src[s]), device,
-                        cfg.eval_batch_size, cfg.num_workers) for s in ("val", "test")}
+    if base.family == "classic_text":
+        pipe = text_pipeline(ctx, base, fold, log)
+        preds = {s: pipe.predict(textbase.condition_texts(ctx.mimic.df.iloc[getattr(fold, s)], exp.condition), *A[s])
+                 for s in ("val", "test")}
+    else:
+        src = {s: ctx.text_source(base.encoder, exp.condition, getattr(fold, s)) for s in ("val", "test")}
+        model = _load_nn(ctx, base, fold, seed, prep, src["val"][0].hidden, device)
+        cfg = SETTINGS.train
+        preds = {s: predict(model, RowDataset(*A[s], ctx.mimic.y[getattr(fold, s)], *src[s]), device,
+                            cfg.eval_batch_size, cfg.num_workers) for s in ("val", "test")}
     thr = json.loads(summ.read_text())["threshold"]
     log(f"    {exp.name} fold {fold.k}: {base.name} with {REMOVAL_LABELS[exp.condition]}")
     return preds, {"base": base.name, "condition": exp.condition, "fixed_threshold": thr,
@@ -456,7 +522,8 @@ def run_experiment(name: str, folds: list[int] | None = None, device: str = "cud
                    ctx: Context | None = None, log=print, seed: int = 0, setting: str = "R",
                    split: str = "cv") -> list[dict]:
     exp = EXPERIMENTS[name]
-    if seed and exp.family in SINGLE_SEED_FAMILIES:
+    if seed and (exp.family in SINGLE_SEED_FAMILIES
+                 or (exp.family == "removal" and EXPERIMENTS[exp.base].family in SINGLE_SEED_FAMILIES)):
         raise ValueError(f"{name}: the {exp.family} family is run with seed 0 only")
     ctx = ctx or Context.get(setting, split)
     if ctx.setting != setting or ctx.split != split:
@@ -478,7 +545,7 @@ def run_experiment(name: str, folds: list[int] | None = None, device: str = "cud
 
 
 # eICU predictions from saved checkpoints ---------------------------------------------------------
-EICU_FAMILIES = ("classic", "tabular_nn", "text_nn", "fusion_nn")
+EICU_FAMILIES = ("classic", "classic_text", "tabular_nn", "text_nn", "fusion_nn")
 N_CHECK = 256  # test rows predicted again to check that the reloaded model is the saved one
 
 
@@ -489,7 +556,7 @@ def add_eicu(name: str, folds: list[int] | None = None, device: str = "cuda", se
     predicts the eICU cohort; the rows are added to the fold's predictions and the metrics (at the
     run's own threshold) to its summary. The reloaded model must reproduce its saved test predictions."""
     exp = EXPERIMENTS[name]
-    if exp.family not in EICU_FAMILIES:
+    if exp.family not in EICU_FAMILIES or (exp.family == "classic_text" and exp.model not in textbase.PIPELINE_KINDS):
         raise ValueError(f"{name}: no eICU predictions from checkpoints for the {exp.family} family")
     if seed and exp.family in SINGLE_SEED_FAMILIES:
         raise ValueError(f"{name}: the {exp.family} family is run with seed 0 only")
@@ -518,6 +585,10 @@ def add_eicu(name: str, folds: list[int] | None = None, device: str = "cuda", se
             mode = classic.INPUT[exp.model]
             p_eicu = model.predict_proba(_classic_design(prep, *A["eicu"], mode))[:, 1]
             p_check = model.predict_proba(_classic_design(prep, *xt, mode))[:, 1]
+        elif exp.family == "classic_text":
+            pipe = text_pipeline(ctx, exp, fold, log)
+            p_eicu = pipe.predict(ctx.eicu.df["text"], *A["eicu"])
+            p_check = pipe.predict(ctx.mimic.df["text"].iloc[check], *xt)
         else:
             uses_text = exp.family in ("text_nn", "fusion_nn")
             st_m = ctx.store(exp.encoder, exp.variant, ctx.mimic) if uses_text else None

@@ -29,7 +29,19 @@
     "n": 13006,
     "n_pos": 1101
   },
-  "eicu": null,
+  "eicu": {
+    "auc": 0.6975621769119871,
+    "auprc": 0.13484374726842815,
+    "f1": 0.00019962072063080147,
+    "recall": 9.982032341784787e-05,
+    "precision": 1.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357826984472966,
+    "brier": 0.06274490682433898,
+    "threshold": 0.8419980528479211,
+    "n": 155986,
+    "n_pos": 10018
+  },
   "spec": {
     "name": "catboost_tfidf",
     "display": "CatBoost, tabular + TF-IDF SVD",
@@ -157,5 +169,9 @@
       "seconds": 47.6
     }
   ],
-  "seconds": 960.8
+  "seconds": 960.8,
+  "eicu_from_checkpoint": {
+    "check_rows": 256,
+    "max_gap": 0.0
+  }
 }

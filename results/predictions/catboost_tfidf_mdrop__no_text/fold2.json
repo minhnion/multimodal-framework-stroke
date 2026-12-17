@@ -1,0 +1,49 @@
+{
+  "experiment": "catboost_tfidf_mdrop__no_text",
+  "fold": 2,
+  "seed": 0,
+  "threshold": 0.8267796794250619,
+  "val": {
+    "auc": 0.8137676951419306,
+    "auprc": 0.34386187311102406,
+    "f1": 0.18429003021148033,
+    "recall": 0.1111111111111111,
+    "precision": 0.5398230088495575,
+    "specificity": 0.9912839423399262,
+    "accuracy": 0.9171143514965464,
+    "brier": 0.13351420381716544,
+    "threshold": 0.8267796794250619,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.8272953888868044,
+    "auprc": 0.37455915008439905,
+    "f1": 0.21153846153846156,
+    "recall": 0.13,
+    "precision": 0.5674603174603174,
+    "specificity": 0.9910028889806025,
+    "accuracy": 0.9193340900491865,
+    "brier": 0.12971039329288606,
+    "threshold": 0.8267796794250619,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "catboost_tfidf_mdrop__no_text",
+    "display": "CatBoost, tabular + TF-IDF SVD, modality dropout, test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "catboost_tfidf",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "catboost_tfidf_mdrop",
+    "condition": "no_text"
+  },
+  "base": "catboost_tfidf_mdrop",
+  "condition": "no_text",
+  "threshold_source": "catboost_tfidf_mdrop (full-text validation rows)"
+}

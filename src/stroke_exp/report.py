@@ -17,6 +17,9 @@ with one seed is paired with every seed of the other), reporting the largest p.
 eICU (Table 6): each run's model predicts the whole cohort at its own MIMIC threshold; the table gives
 the mean over runs, and the AUC and AUPRC of the runs' averaged probability with patient-bootstrap CIs.
 E6 (Table 5b): the fusion models trained with and without modality dropout, tested with text removed.
+Step 5b: the classical text + tabular references tested the same way and on eICU; Table 6 adds the eICU
+operating point at a second threshold for rows without text (F1-optimal on the run's validation rows
+with both streams removed) and paired comparisons of the dropout models on eICU.
 E7: the temporal split (one train/validation/test split, so "pooled" is that one test set), written by
 write_report(split="temporal") and summarised next to cross-validation by write_temporal.
 """
@@ -33,8 +36,8 @@ from .config import (CI_LEVEL, ENCODERS, HORIZON_SETTINGS, MAIN_ENCODER, N_BOOTS
                      SEED, SELECTION_TIE, results_dir_for)
 from sklearn.metrics import roc_auc_score
 
-from .metrics import Platt, binary_metrics, bootstrap_auc, delong_test
-from .runner import EXPERIMENTS, FUSION_DISPLAY, GROUPS, REMOVAL_LABELS
+from .metrics import Platt, best_f1_threshold, binary_metrics, bootstrap_auc, delong_test
+from .runner import CLASSIC_REMOVAL_BASES, EXPERIMENTS, FUSION_DISPLAY, GROUPS, REMOVAL_LABELS
 
 METRICS = ["auc", "auprc", "f1", "recall", "precision", "accuracy", "specificity"]
 LABELS = {"auc": "AUC", "auprc": "AUPRC", "f1": "F1", "recall": "Recall", "precision": "Precision",
@@ -50,7 +53,11 @@ TABLE2 = TABULAR + SHORTCUTS + CLASSIC_TEXT + [TEXT_MAIN] + CLASSIC_MULTIMODAL +
 ENCODER_CANDIDATES = [f"text_{k}" for k in ENCODERS]
 TABLE3 = CLASSIC_TEXT + ENCODER_CANDIDATES
 # Table 6 (E6): eICU has no text, so the text-only models are left out
-TABLE6 = ["catboost", "lightgbm", "strokeformer"] + [n for m in FUSION_DISPLAY for n in (m, f"{m}_mdrop")]
+TABLE6 = (["catboost", "lightgbm", "strokeformer"] + CLASSIC_REMOVAL_BASES
+          + [n for m in FUSION_DISPLAY for n in (m, f"{m}_mdrop")])
+CLASSIC_REF = "catboost_tfidf"  # the classical reference of story B (specs/03)
+CLASSIC_REF_MDROP = "catboost_tfidf_mdrop"  # the same, trained with modality dropout
+TABLE7 = ["mmtrans", "mmtrans_tabrand", "mmtrans_tabmlp", "concat", "concat_attnpool"]  # E9 (trimmed plan)
 # E7: models run on the temporal split
 TEMPORAL = ["catboost", "strokeformer", TEXT_MAIN, "tfidf_tab_lr", "catboost_tfidf"] + GROUPS["late"] + list(FUSION_DISPLAY)
 ROBUST_CONDITIONS = ("full",) + tuple(REMOVAL_CONDITIONS)
@@ -357,6 +364,20 @@ def stream_comparisons(summary: dict) -> str:
     return "\n".join(lines)
 
 
+def ablation_comparisons(summary: dict) -> str:
+    """E9: the attention-pooled concatenation against the plain concatenation (pooled test)."""
+    lines = ["| Comparison | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p | ΔAUPRC (A − B), 95% CI |",
+             "|---|---|---|---|---|---|"]
+    for a, b in (("concat_attnpool", "concat"),):
+        t = compare(summary, a, [b]).get(b)
+        if t is None:
+            continue
+        lines.append(f"| {EXPERIMENTS[a].display} − {EXPERIMENTS[b].display} | {t['auc1']:.4f} | {t['auc2']:.4f} | "
+                     f"{t['diff']:+.4f} ({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} | "
+                     f"{t['diff_auprc']:+.4f} ({t['ci_auprc'][0]:+.4f} to {t['ci_auprc'][1]:+.4f}) |")
+    return "\n".join(lines)
+
+
 def late_weights_table(preds: dict) -> str:
     lines = ["| Late fusion | Seed | Tabular weight per fold | Val AUC at chosen weight | Val AUC of the plain average |",
              "|---|---|---|---|---|"]
@@ -440,6 +461,12 @@ def robustness_table(summary: dict) -> str:
         for base, training in ((m, "standard"), (f"{m}_mdrop", "modality dropout")):
             lines.append(f"| {display} | {training} | " + " | ".join(cell(removal_name(base, c)) for c in ROBUST_CONDITIONS)
                          + " |")
+    for base in CLASSIC_REMOVAL_BASES:
+        if base in summary["mimic"]:
+            e = EXPERIMENTS[base]
+            training = "modality dropout" if e.dropout else "standard"
+            lines.append(f"| {EXPERIMENTS[e.model].display} | {training} | "
+                         + " | ".join(cell(removal_name(base, c)) for c in ROBUST_CONDITIONS) + " |")
     for n in ("catboost", "strokeformer"):
         if n in summary["mimic"]:
             lines.append(f"| {EXPERIMENTS[n].display} | tabular only | " + " | ".join([cell(n)] * len(ROBUST_CONDITIONS))
@@ -467,6 +494,75 @@ def robustness_comparisons(summary: dict) -> str:
         for tab in ("catboost", "strokeformer"):
             row(f"{display}, dropout, no text − {EXPERIMENTS[tab].display}", "no_text", removal_name(f"{m}_mdrop", "no_text"),
                 tab)
+        for ref in (CLASSIC_REF, CLASSIC_REF_MDROP):
+            for c in ROBUST_CONDITIONS:
+                row(f"{display}, dropout − {EXPERIMENTS[ref].display}", c, removal_name(f"{m}_mdrop", c),
+                    removal_name(ref, c))
+    for c in ROBUST_CONDITIONS:
+        row(f"{EXPERIMENTS[CLASSIC_REF].display}: dropout − standard", c, removal_name(CLASSIC_REF_MDROP, c),
+            removal_name(CLASSIC_REF, c))
+    return "\n".join(lines)
+
+
+def no_text_thresholds(preds: dict, name: str) -> dict | None:
+    """{(seed, fold): threshold F1-optimal on that run's validation rows with both streams removed}, from
+    the experiment `<name>__no_text`; None for a model without text input or without that experiment."""
+    entry = preds.get(removal_name(name, "no_text"))
+    if entry is None:
+        return None
+    p = entry["pred"]
+    p = p[p.split == "val"]
+    return {(int(sd), int(k)): float(best_f1_threshold(g.y.to_numpy(), g.prob.to_numpy()))
+            for (sd, k), g in p.groupby(["seed", "fold"])}
+
+
+def eicu_operating_points(preds: dict, names: list[str]) -> str:
+    """eICU F1 / recall / precision / specificity (mean ± sd over runs) at the run's full-text threshold
+    and, for models with text input, at its no-text threshold (no_text_thresholds)."""
+    head = ["Model", "Threshold", "F1", "Recall", "Precision", "Specificity"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for n in names:
+        if n not in preds or not has_eicu(preds[n]):
+            continue
+        p = preds[n]["pred"]
+        p = p[p.split == "eicu"]
+        own = {(s["seed"], s["fold"]): s["threshold"] for s in preds[n]["summaries"]}
+        nt = no_text_thresholds(preds, n)
+        uses_text = EXPERIMENTS[n].modality != "Tabular"
+        rows = [("full-text validation" if uses_text else "own (tabular only)", own)]
+        if uses_text:
+            rows.append(("no-text validation", nt))
+        for label, thr in rows:
+            if thr is None:
+                lines.append(f"| {EXPERIMENTS[n].display} | {label} | not run | | | |")
+                continue
+            ms = pd.DataFrame([binary_metrics(g.y.to_numpy(), g.prob.to_numpy(), thr[(int(sd), int(k))])
+                               for (sd, k), g in p.groupby(["seed", "fold"])])
+            cells = [_fmt(ms[m].mean(), ms[m].std(ddof=1)) for m in ("f1", "recall", "precision", "specificity")]
+            lines.append(f"| {EXPERIMENTS[n].display} | {label} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def eicu_comparisons(eb: dict) -> str:
+    """Each dropout model against its standard training, the tabular models and the classical reference,
+    on the averaged eICU probability (paired bootstrap CIs on shared resamples; DeLong)."""
+    boot = eb.get("boot", {})
+    lo_q, hi_q = (1 - CI_LEVEL) / 2, 1 - (1 - CI_LEVEL) / 2
+    lines = ["| Comparison | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p | ΔAUPRC (A − B), 95% CI |",
+             "|---|---|---|---|---|---|"]
+    for m in FUSION_DISPLAY:
+        a = f"{m}_mdrop"
+        for b in (m, "catboost", "strokeformer", CLASSIC_REF, CLASSIC_REF_MDROP):
+            if a not in boot or b not in boot:
+                continue
+            d = boot["_samples"][a] - boot["_samples"][b]
+            d_ap = boot["_samples_ap"][a] - boot["_samples_ap"][b]
+            ea, e_b = eb["ens"][a], eb["ens"][b]
+            p = delong_test(ea.y.to_numpy(), ea.prob.to_numpy(), e_b.prob.to_numpy())["p"]
+            lines.append(f"| {EXPERIMENTS[a].display} − {EXPERIMENTS[b].display} | {boot[a][0]:.4f} | {boot[b][0]:.4f} | "
+                         f"{boot[a][0] - boot[b][0]:+.4f} ({np.nanquantile(d, lo_q):+.4f} to {np.nanquantile(d, hi_q):+.4f}) | "
+                         f"{_p(p)} | {boot['_ap'][a][0] - boot['_ap'][b][0]:+.4f} "
+                         f"({np.nanquantile(d_ap, lo_q):+.4f} to {np.nanquantile(d_ap, hi_q):+.4f}) |")
     return "\n".join(lines)
 
 
@@ -570,13 +666,31 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
                   "without radiology text or without both (0.15 each), drawn anew every epoch. Cells: pooled AUC "
                   "(95% CI) / pooled AUPRC.\n",
                   robustness_table(summary), "", robustness_comparisons(summary), ""]
+    if main_cv and any(n in preds for n in GROUPS["ablation"]):
+        parts += ["## Table 7. Ablations (E9)\n",
+                  "Main method and its variants (tabular encoder: Strokeformer blocks at random initialisation, "
+                  "frozen; a trained MLP in place of the Strokeformer), and concatenation with the projected [CLS] "
+                  "state or an attention-pooled text vector (learned query). Ablations have one seed; the comparison "
+                  "with the main method pairs it with each of its seeds.\n",
+                  main_table(summary, [n for n in TABLE7 if n in preds], METRICS, ref=ref), "",
+                  ablation_comparisons(summary), ""]
     eb = eicu_bootstrap(preds, TABLE6, n_boot) if main_cv and ref is not None else {}
     if eb:
         parts += ["## Table 6. External validation on eICU (no free text: both streams are placeholders)\n",
                   "Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 threshold, unchanged. "
                   "Averaged probability: the mean over all runs of a model; CIs and the paired ΔAUC from "
-                  f"{n_boot} patient-level bootstrap resamples; DeLong on the averaged probabilities.\n",
-                  eicu_table(summary, TABLE6, ref, eb), ""]
+                  f"{n_boot} patient-level bootstrap resamples; DeLong on the averaged probabilities. Every eICU row "
+                  "has the both-removed text, so the classical text + tabular models predict without text too "
+                  "(text-only models give every row one score and are left out).\n",
+                  eicu_table(summary, TABLE6, ref, eb), "",
+                  "### Operating point for rows without text\n",
+                  "Mean ± sd over runs. Full-text validation: the run's own threshold. No-text validation: a second "
+                  "threshold, F1-optimal on the run's MIMIC-IV validation rows with both streams removed (whether a "
+                  "row has any text is known at prediction time; no eICU label is used).\n",
+                  eicu_operating_points(preds, TABLE6), "",
+                  "### Comparisons on eICU\n",
+                  "Averaged probabilities; paired bootstrap CIs on the resamples above; DeLong p.\n",
+                  eicu_comparisons(eb), ""]
     parts += ["## All finished models\n", main_table(summary, [n for n in EXPERIMENTS if n in preds], METRICS), ""]
     text = "\n".join(parts)
     (tables / "results.md").write_text(text)

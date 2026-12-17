@@ -1,0 +1,49 @@
+{
+  "experiment": "tfidf_tab_lr__no_clinical",
+  "fold": 2,
+  "seed": 0,
+  "threshold": 0.786744294479529,
+  "val": {
+    "auc": 0.910246710717136,
+    "auprc": 0.7261200814162312,
+    "f1": 0.7201604814443331,
+    "recall": 0.6539162112932605,
+    "precision": 0.8013392857142857,
+    "specificity": 0.9850821320817968,
+    "accuracy": 0.9571757482732156,
+    "brier": 0.051148510859229855,
+    "threshold": 0.786744294479529,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.9101233632236522,
+    "auprc": 0.7714746313274354,
+    "f1": 0.7366834170854272,
+    "recall": 0.6663636363636364,
+    "precision": 0.8235955056179776,
+    "specificity": 0.9870408584399505,
+    "accuracy": 0.9603480892924707,
+    "brier": 0.04564468574711621,
+    "threshold": 0.786744294479529,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tfidf_tab_lr__no_clinical",
+    "display": "TF-IDF + tabular, logistic regression, test: clinical removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "tfidf_tab_lr",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "tfidf_tab_lr",
+    "condition": "no_clinical"
+  },
+  "base": "tfidf_tab_lr",
+  "condition": "no_clinical",
+  "threshold_source": "tfidf_tab_lr (full-text validation rows)"
+}

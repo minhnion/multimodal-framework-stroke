@@ -1,0 +1,49 @@
+{
+  "experiment": "tfidf_tab_lr__no_text",
+  "fold": 2,
+  "seed": 0,
+  "threshold": 0.786744294479529,
+  "val": {
+    "auc": 0.6646503837471232,
+    "auprc": 0.15902045366596923,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9157329240214889,
+    "brier": 0.07792543890157362,
+    "threshold": 0.786744294479529,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.6572953138483473,
+    "auprc": 0.14817914246366942,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9167612561483163,
+    "brier": 0.07721786123553036,
+    "threshold": 0.786744294479529,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tfidf_tab_lr__no_text",
+    "display": "TF-IDF + tabular, logistic regression, test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "tfidf_tab_lr",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "tfidf_tab_lr",
+    "condition": "no_text"
+  },
+  "base": "tfidf_tab_lr",
+  "condition": "no_text",
+  "threshold_source": "tfidf_tab_lr (full-text validation rows)"
+}

@@ -370,6 +370,108 @@ explanation figures. The user dropped P3 (LoRA fine-tuning, LLM baselines) on 20
     - The cause: the threshold is chosen on full-text validation rows, and no-text probabilities sit lower.
     - Their AUC is close to the tabular models', so the problem is the operating point, not the ranking.
   - **Main method unchanged:** Table 6's reference is still MM-Trans with standard training, which scores 0.646 on eICU. Whether the dropout model should replace it as the main method is open; the user decides.
+  - **Main method kept (user, 2026-12-17).** MM-Trans with standard training stays the main method, as chosen on validation on 2026-12-15, before E6.
+    - Switching after reading the E6 test results would be a post-hoc choice.
+    - Dropout does not change full-text discrimination, so the full-text tables represent both versions.
+    - The paper reports the dropout version wherever text is missing (Tables 5b and 6, E10).
+- **Step 5b additions** (2026-12-17). These were decided after reading the E6 results, the user approved them, and the paper says so.
+  1. **The classical reference with text removed.**
+     - Models: `tfidf_tab_lr__<condition>` and `catboost_tfidf__<condition>`, under the same three conditions as the fusion models.
+     - Reason: story B keeps deep fusion for its robustness to missing text, and that claim needs the classical text + tabular models tested under the same conditions.
+     - The text of a removed stream becomes its placeholder, in the format of the cohort's `text` column. Rebuilding that column from the two streams reproduces all 65,391 MIMIC rows and all 155,986 eICU rows exactly. With both streams removed, the text equals that of every eICU row.
+     - These models save no fitted model, so the removal run refits it: the same training rows, seed and selected hyperparameters (from the fold's summary). Each grid point is fitted independently, so this gives the same model.
+     - The refit must reproduce the saved validation and test predictions (maximum gap 1e-4), or the run stops. The refit is saved as a checkpoint and reused.
+     - Nothing else changes from the fusion removal experiments: one seed (these models are deterministic), and the threshold stays the run's own.
+  2. **eICU for the same two models.** `run.py eicu` uses the same refit.
+     - Every eICU row has the both-removed text, so these are no-text predictions, as for the fusion models. Table 6 adds them.
+     - Text-only models stay out: they give every eICU row one score.
+  3. **A second threshold, for rows without text.** Table 6 adds the eICU operating point at a threshold chosen F1-optimal on each run's MIMIC validation rows with both streams removed (from `<model>__no_text`).
+     - Whether a row has any text is known when the model predicts, so a deployed model can carry a second threshold for those rows.
+     - No eICU label is used.
+     - Tabular-only models keep their one threshold.
+     - The full-text threshold results stay in the table.
+  4. **Table 6 comparisons.** On the averaged eICU probability (ΔAUC with bootstrap CI, DeLong p, ΔAUPRC with CI), each dropout model is compared with:
+     - its standard-trained version;
+     - CatBoost and the Strokeformer;
+     - CatBoost + TF-IDF SVD.
+
+     Table 5b adds the same comparison with CatBoost + TF-IDF SVD under each test-time condition.
+- **Step 5b results** (2026-12-17; `data/logs/phase_5b.sh`, CPU, 14:51-15:45).
+  - **The refits are exact.** All 10 refits (2 models × 5 folds) reproduce their saved validation and test predictions with a maximum gap of 0.
+  - **The classical references collapse without text, like standard-trained fusion.** Pooled AUC on MIMIC test with both streams removed:
+
+    | Model | AUC with both streams removed |
+    |---|---|
+    | TF-IDF + tabular LR | 0.667 |
+    | CatBoost + TF-IDF SVD | 0.675 |
+    | Cross-attention, standard training | 0.668 |
+    | MM-Trans, standard training | 0.637 |
+    | CatBoost, tabular only | 0.834 |
+
+    On eICU, the averaged-probability AUC is 0.673 for TF-IDF + tabular LR and 0.695 for CatBoost + TF-IDF SVD.
+  - **Dropout fusion against CatBoost + TF-IDF SVD** (MM-Trans; cross-attention is similar):
+
+    | Test-time text | ΔAUC (95% CI) | DeLong p | ΔAUPRC |
+    |---|---|---|---|
+    | Full text | +0.0045 (+0.0025 to +0.0067) | 0.002 | +0.036 |
+    | Radiology removed | +0.024 | <0.001 | +0.080 |
+    | Clinical removed | +0.005 | 0.236 | +0.033 |
+    | Both removed | +0.139 | <0.001 | +0.198 |
+    | eICU | +0.095 (+0.090 to +0.099) | <0.001 | +0.119 |
+
+  - **The no-text threshold fixes the eICU operating point.**
+
+    | Model | eICU F1 at full-text threshold | eICU F1 at no-text threshold | Recall at no-text threshold |
+    |---|---|---|---|
+    | MM-Trans, dropout | 0.14 | 0.31 | 0.40 |
+    | Cross-attention, dropout | 0.15 | 0.30 | 0.41 |
+    | CatBoost, tabular only | 0.32 (own) | | |
+    | Strokeformer, tabular only | 0.33 (own) | | |
+    | Standard fusion models | | 0.17-0.19 | |
+    | Classical references | | 0.17-0.19 | |
+
+    At their full-text thresholds the classical references flag no eICU row (F1 0).
+  - **Reading at step 5b:** robustness to missing text comes from training with missing text. At that point only the dropout-trained fusion models had been trained that way.
+  - **Superseded:** the classical model trained with the same dropout (next entry, results below) is as robust. So the comparison above sets dropout fusion against a model that never saw missing text. The paper compares like with like: dropout against dropout.
+- **Classical text dropout** (2026-12-17, approved by the user after the step 5b results). Experiment `catboost_tfidf_mdrop`: CatBoost + TF-IDF SVD trained with the same modality dropout as the fusion models.
+  - **Training rows:** each training row appears once per condition of `MODALITY_DROPOUT` (full, clinical removed, radiology removed, both removed), with that condition's text. Its sample weight is the condition's probability (0.55 / 0.15 / 0.15 / 0.15), multiplied by CatBoost's balanced class weight.
+    - The neural models draw the condition anew each epoch; a tree model sees its data once. So this is the weighted, deterministic form of the same training distribution.
+  - **Kept as in the standard model:**
+    - The vectoriser and the SVD are fitted on the full-text training rows. They are the model's text representation, as the frozen encoder is for the fusion models.
+    - The grid, early stopping and the threshold use the full-text validation rows. This is the rule of the fusion dropout models.
+    - One seed, because the model is deterministic.
+  - **Saved model:** the fitted pipeline is saved at training. A dropout model cannot be refitted from the standard recipe, so its removal runs need that checkpoint.
+  - **Evaluation:** the same as for the other models:
+    - `catboost_tfidf_mdrop__<condition>` with the three conditions;
+    - eICU;
+    - Table 5b compares it with its standard version, and each fusion dropout model with it, under each condition;
+    - Table 6 adds it to the eICU table and to the comparisons.
+  - Only CatBoost + TF-IDF SVD is run: it is the classical reference of story B. TF-IDF + tabular LR on four times the rows would take several CPU hours for no new question.
+  - **Results** (2026-12-17; `data/logs/phase_cdrop.sh`, CPU, 15:56-17:36).
+    - **Dropout makes the classical model robust too.** Pooled AUC on MIMIC test:
+
+      | Test-time text | Standard | Dropout | Δ (dropout − standard), DeLong p |
+      |---|---|---|---|
+      | Full text | 0.9463 | 0.9456 | −0.0008, 0.254 |
+      | Radiology removed | 0.9045 | 0.9238 | +0.019, <0.001 |
+      | Clinical removed | 0.9099 | 0.9149 | +0.005, 0.013 |
+      | Both removed | 0.6746 | 0.8220 | +0.147, <0.001 |
+
+      eICU: averaged-probability AUC 0.792 (standard 0.695). At the no-text threshold, eICU F1 is 0.315, with recall 0.38.
+    - **Dropout MM-Trans against dropout CatBoost + TF-IDF SVD** (cross-attention is similar):
+
+      | Test-time text | ΔAUC (95% CI) | DeLong p | ΔAUPRC (95% CI) |
+      |---|---|---|---|
+      | Full text | +0.0052 (+0.0032 to +0.0074) | <0.001 | +0.038 (+0.032 to +0.044) |
+      | Radiology removed | +0.0052 (+0.0025 to +0.0080) | 0.006 | +0.054 (+0.046 to +0.062) |
+      | Clinical removed | +0.0002 (−0.0025 to +0.0028) | 0.727 | +0.028 (+0.021 to +0.034) |
+      | Both removed | −0.0083 (−0.0108 to −0.0057) | <0.001 | −0.004 (−0.009 to +0.002) |
+      | eICU | −0.0026 (−0.0042 to −0.0010) | 0.001 | +0.006 (+0.003 to +0.009) |
+
+    - **Reading:**
+      - Robustness to missing text is a property of the training, not of the architecture. With the same dropout, CatBoost + TF-IDF SVD is as robust as deep fusion, and slightly better on AUC when no text is present.
+      - What deep fusion keeps over the classical reference is AUPRC: +0.03 to +0.05 whenever any text is present, with CIs above 0, and +0.006 on eICU.
+      - This fits story B. The claim "deep fusion is robust to missing text" is dropped; the robustness result becomes "dropout training, for any model".
 
 **E7. Temporal validation.**
 
@@ -454,6 +556,47 @@ These variants answer three likely objections:
 
 If E3 changes the main method, the ablations apply to the new one.
 
+- **Trimmed plan** (user, 2026-12-17: the journal deadline is close). Three variants are run, each with 1 seed and 5 folds in setting R:
+  - `mmtrans_tabrand`: MM-Trans with the Strokeformer blocks randomly initialised and frozen. This answers "the pretraining does nothing".
+  - `mmtrans_tabmlp`: MM-Trans with an MLP tabular encoder in place of the Strokeformer. This answers "the fusion needs the Strokeformer".
+  - `concat_attnpool`: concatenation with an attention-pooled text vector. This answers "the concatenation baseline was weakened".
+- **Dropped variants and why:**
+  - Capacity and joint depth: story B does not claim that MM-Trans beats cross-attention (they tie, E3, E7), so "the winner only has more parameters" is not an objection to answer.
+  - Strokeformer fully trainable and an FT-Transformer encoder: the random-init and MLP variants already bracket the role of the tabular encoder.
+  - Clinical-Longformer in fusion: an encoder ablation, and Table 3 already compares the encoders.
+- **Implementation:**
+  - **Random-init blocks:** the official FITransformer is built exactly as `strokeformer.build`, without loading the checkpoint. Its blocks are frozen, so the variant keeps the same number of trainable parameters as MM-Trans.
+    - The random initialisation comes from the run seed: `torch.manual_seed` runs before the model is built.
+  - **MLP encoder** (trained):
+    - Input: the numeric features, plus an 8-dimensional embedding per categorical feature.
+    - Layers: Linear(n_in, 256), ReLU, Dropout(0.1), Linear(256, 192).
+    - The output is one tabular token of the Strokeformer width. MM-Trans's projection and joint transformer are unchanged and read [CLS; tabular token; text tokens].
+  - **Attention-pooled concatenation:** the text vector comes from the text-only model's pooling, LayerNorm(q + MHA(q, H_text)), with q a learned query. Then [h_tab ‖ text vector] goes to the MLP head.
+    - It sits between concatenation and cross-attention: the text pooling is learned, but the tabular branch does not steer it.
+  - **Report:** "Table 7. Ablations (E9)" in setting R lists MM-Trans, its two variants, concatenation and the attention-pooled concatenation, and gives:
+    - ΔAUC (CI, DeLong p) and ΔAUPRC of MM-Trans against each row;
+    - the attention-pooled concatenation against concatenation.
+- **Results** (2026-12-17; `data/logs/phase_e9.sh`, GPU1 and GPU2, 16:30-20:07; Table 7). Pooled test AUC and AUPRC; MM-Trans has 3 seeds and each variant 1. The DeLong p is the largest over the 3 seed pairs, and the CI is the paired bootstrap CI of AUC(MM-Trans) − AUC(variant).
+
+  | Model | Trainable params | AUC | AUPRC | DeLong p | ΔAUC, MM-Trans − variant (95% CI) |
+  |---|---|---|---|---|---|
+  | MM-Trans (reference) | 3.11M | 0.9491 | 0.827 | | |
+  | Strokeformer blocks random-init, frozen | 3.11M | 0.9494 | 0.832 | 0.895 | −0.0017 to +0.0012 |
+  | MLP tabular encoder | 2.01M | 0.9484 | 0.824 | 0.642 | −0.0010 to +0.0024 |
+  | Concatenation, projected [CLS] | 1.54M | 0.9266 | 0.705 | <0.001 | +0.0201 to +0.0250 |
+  | Concatenation, attention-pooled text | 1.81M | 0.9509 | 0.830 | 0.299 | −0.0032 to −0.0005 |
+
+  Attention-pooled minus [CLS] concatenation: ΔAUC +0.024 (+0.022 to +0.027), ΔAUPRC +0.125 (+0.116 to +0.135).
+  - **The Strokeformer pretraining does nothing here.** Random-init frozen blocks and a trained MLP both tie MM-Trans. The text carries the fusion, and any reasonable tabular encoder supplies the rest.
+  - **The concatenation baseline was weakened, by its text vector.** The whole gap between concatenation and the attention-based fusions (0.024 AUC, 0.12 AUPRC) is the frozen encoder's [CLS] state. Pooled with a learned query, plain concatenation matches MM-Trans:
+    - its pooled AUC is 0.0018 higher (bootstrap CI excludes 0; DeLong p 0.30);
+    - its AUPRC is 0.003 higher pooled and 0.004 lower as a fold mean.
+  - **Main method unchanged.** The variant was not a candidate in the validation selection of the main method. Swapping it in now would select on these test results. Its validation AUC (0.9508 vs 0.9502) is within the selection tie as well. Per the user's decision of 2026-12-17, the main method stays MM-Trans.
+  - **Reading for story B:**
+    - Once the text is read token by token (joint attention, cross-attention or a pooled query), the fusion architecture no longer matters.
+    - Neither does the tabular encoder.
+    - The paper states this as a finding: what matters is how the frozen text representation is read, not the fusion depth. The earlier "MM-Trans beats concatenation" claim becomes "token-level text pooling beats the [CLS] state".
+
 ### P2: explanations
 
 - **E10. Modality attribution.**
@@ -517,7 +660,7 @@ Story B is what the results support:
   matches both in every setting.
 - Deep fusion is kept for three things that B leaves open:
   - the higher AUPRC: +0.026 to +0.039 over CatBoost + TF-IDF SVD, CI above 0 in every setting (E2 results);
-  - robustness to a missing text stream (E6);
+  - robustness to a missing text stream (E6). Amended after step 6: dropout training gives the classical reference the same robustness. Deep fusion keeps its AUPRC edge with any text present, not robustness as such (E6, "Classical text dropout");
   - explanations (E10-E13).
 - Consequences for the rest of the plan:
   - The main method stays MM-Trans.

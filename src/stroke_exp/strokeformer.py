@@ -58,9 +58,14 @@ def checkpoint() -> dict:
     return torch.load(STROKEFORMER_CHECKPOINT, map_location="cpu", weights_only=True)
 
 
-def build(n_num: int, cardinalities: list[int]) -> nn.Module:
-    """Official FITransformer with the pre-trained blocks loaded (as main.py) and frozen."""
+def build(n_num: int, cardinalities: list[int], pretrained: bool = True) -> nn.Module:
+    """Official FITransformer with the pre-trained blocks loaded (as main.py) and frozen. pretrained=False
+    (E9 ablation): the same network with its blocks left at their random initialisation, still frozen."""
     net = official().FITransformer.make_default(n_num_features=n_num, cat_cardinalities=list(cardinalities), d_out=1)
+    if not pretrained:
+        for p in net.transformer.parameters():
+            p.requires_grad_(False)
+        return net
     state = checkpoint()
     result = net.load_state_dict(state, strict=False)
     if result.unexpected_keys:

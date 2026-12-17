@@ -12,6 +12,7 @@ Every model maps a batch dict to one logit per row. Batch keys:
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import torch
 import torch.nn as nn
@@ -188,16 +189,40 @@ class TextOnlyModel(nn.Module):
         return (logit, w) if return_attention else logit
 
 
+class MLPTabularEncoder(nn.Module):
+    """E9 ablation: a trained MLP in place of the Strokeformer, with its interface: (pooled [B, d],
+    tokens [B, 1, d]). Input: numeric features and one embedding per categorical feature."""
+
+    def __init__(self, n_num: int, cardinalities: list[int], arch: FusionArch):
+        super().__init__()
+        self.emb = nn.ModuleList(nn.Embedding(c, arch.mlp_cat_embedding) for c in cardinalities)
+        self.net = nn.Sequential(nn.Linear(n_num + arch.mlp_cat_embedding * len(cardinalities), arch.mlp_hidden),
+                                 nn.ReLU(), nn.Dropout(arch.mlp_dropout), nn.Linear(arch.mlp_hidden, arch.mlp_out))
+        self.d = arch.mlp_out
+
+    def forward(self, x_num: torch.Tensor, x_cat: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        h = self.net(torch.cat([x_num] + [e(x_cat[:, j]) for j, e in enumerate(self.emb)], dim=1))
+        return h, h[:, None]
+
+
+TAB_ENCODERS = ("pretrained", "random", "mlp")  # E9: Strokeformer (default), random-init frozen blocks, MLP
+
+
 class _FusionBase(nn.Module):
     """Shared branches. Tabular: the official Strokeformer (pre-trained blocks frozen, as in its own
     fine-tuning); h_tab is its pooled vector (the input of its own head), layer-normalised as its
-    head does, then projected (eq. 7). Text: projected frozen encoder states (eq. 10)."""
+    head does, then projected (eq. 7). Text: projected frozen encoder states (eq. 10).
+    tab (E9 ablations): "random" leaves the frozen blocks at their random initialisation, "mlp"
+    replaces the Strokeformer by MLPTabularEncoder."""
 
     uses_text = True
 
-    def __init__(self, n_num: int, cardinalities: list[int], d_text: int, arch: FusionArch):
+    def __init__(self, n_num: int, cardinalities: list[int], d_text: int, arch: FusionArch, tab: str = "pretrained"):
         super().__init__()
-        self.encoder = StrokeformerEncoder(build_strokeformer(n_num, cardinalities))
+        if tab not in TAB_ENCODERS:
+            raise ValueError(f"unknown tabular encoder {tab}")
+        self.encoder = (MLPTabularEncoder(n_num, cardinalities, arch) if tab == "mlp" else
+                        StrokeformerEncoder(build_strokeformer(n_num, cardinalities, pretrained=tab == "pretrained")))
         self.tab_norm = nn.LayerNorm(self.encoder.d)
         self.tab_proj = nn.Linear(self.encoder.d, arch.d_model)  # eq. 7
         self.text = TextProjection(d_text, arch.d_model, arch.text_dropout)
@@ -242,6 +267,26 @@ class ConcatFusion(_FusionBase):
         return self.head(torch.cat([h_tab, h_pool], dim=1)).squeeze(-1)
 
 
+class ConcatAttnPoolFusion(_FusionBase):
+    """E9 ablation, concatenation with a fair text vector: [h_tab || LayerNorm(q + MHA(q, H_text))] with q a
+    learned query (the text-only model's pooling) in place of the projected [CLS] state."""
+
+    def __init__(self, n_num, cardinalities, d_text, arch: FusionArch):
+        super().__init__(n_num, cardinalities, d_text, arch)
+        d = arch.d_model
+        self.query = nn.Parameter(torch.randn(d) * 0.02)
+        self.cross = CrossAttention(d, arch.n_heads, arch.attention_dropout)
+        self.norm = nn.LayerNorm(d)
+        self.head = mlp_head(2 * d, arch.head_hidden, arch.head_dropout)
+
+    def forward(self, batch: dict) -> torch.Tensor:
+        h_tab, _ = self.tabular(batch)
+        h_text, _ = self.text(batch["tokens"])
+        q = self.query[None].expand(len(h_text), -1)
+        a, _ = self.cross(q, h_text, batch["mask"])
+        return self.head(torch.cat([h_tab, self.norm(q + a)], dim=1)).squeeze(-1)
+
+
 class MedFuseFusion(_FusionBase):
     """MedFuse-style (Hayat et al. 2022), adapted: the modality vectors form a sequence
     [h_tab, h_text] read by an LSTM; its last hidden state feeds the classifier. The text vector is
@@ -268,8 +313,8 @@ class MMTransFusion(_FusionBase):
     transformer over [fusion CLS; Strokeformer feature tokens (last block); text tokens] with
     modality embeddings."""
 
-    def __init__(self, n_num, cardinalities, d_text, arch: FusionArch):
-        super().__init__(n_num, cardinalities, d_text, arch)
+    def __init__(self, n_num, cardinalities, d_text, arch: FusionArch, tab: str = "pretrained"):
+        super().__init__(n_num, cardinalities, d_text, arch, tab)
         d = arch.d_model
         self.tok_proj = nn.Linear(self.encoder.d, d)
         self.modality = nn.Parameter(torch.randn(2, d) * 0.02)
@@ -295,4 +340,8 @@ FUSION_MODELS = {
     "concat": ConcatFusion,
     "medfuse": MedFuseFusion,
     "mmtrans": MMTransFusion,
+    # E9 ablations (specs/03)
+    "mmtrans_tabrand": partial(MMTransFusion, tab="random"),
+    "mmtrans_tabmlp": partial(MMTransFusion, tab="mlp"),
+    "concat_attnpool": ConcatAttnPoolFusion,
 }

@@ -87,7 +87,10 @@ INPUT = {"lr": "onehot", "svm": "onehot", "rf": "ordinal", "xgboost": "ordinal",
          "catboost": "catboost"}
 
 
-def _fit(kind, model, xtr, ytr, xva, yva, cat_idx):
+def _fit(kind, model, xtr, ytr, xva, yva, cat_idx, sample_weight=None):
+    """sample_weight (CatBoost only): per-row weights, multiplied by the balanced class weights."""
+    if sample_weight is not None and kind != "catboost":
+        raise ValueError(f"{kind}: sample weights are supported for CatBoost only")
     w = _balanced_weights(ytr)
     if kind == "svm":
         model.fit(xtr, ytr)
@@ -103,8 +106,8 @@ def _fit(kind, model, xtr, ytr, xva, yva, cat_idx):
         return model
     if kind == "catboost":
         from catboost import Pool
-        model.fit(Pool(xtr, ytr, cat_features=cat_idx), eval_set=Pool(xva, yva, cat_features=cat_idx),
-                  use_best_model=True)
+        model.fit(Pool(xtr, ytr, cat_features=cat_idx, weight=sample_weight),
+                  eval_set=Pool(xva, yva, cat_features=cat_idx), use_best_model=True)
         return model
     if kind == "rf":
         model.fit(xtr, ytr)
@@ -113,12 +116,13 @@ def _fit(kind, model, xtr, ytr, xva, yva, cat_idx):
     return model
 
 
-def grid_search(kind: str, xtr, ytr, xva, yva, seed: int, n_num: int, n_cat: int, cat_idx=None, log=print):
+def grid_search(kind: str, xtr, ytr, xva, yva, seed: int, n_num: int, n_cat: int, cat_idx=None, log=print,
+                sample_weight=None):
     """Returns (best fitted model, best params, list of {params, val_auc})."""
     results, best = [], (-1.0, None, None)
     for params in _grid(GRIDS[kind]):
         t = time.time()
-        model = _fit(kind, make_model(kind, params, seed, n_num, n_cat), xtr, ytr, xva, yva, cat_idx)
+        model = _fit(kind, make_model(kind, params, seed, n_num, n_cat), xtr, ytr, xva, yva, cat_idx, sample_weight)
         auc = roc_auc_score(yva, model.predict_proba(xva)[:, 1])
         results.append({"params": params, "val_auc": float(auc), "seconds": round(time.time() - t, 1)})
         log(f"    {kind} {params}: val AUC {auc:.4f} ({time.time() - t:.0f}s)")

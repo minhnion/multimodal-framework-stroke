@@ -8,8 +8,10 @@ import pandas as pd
 import pytest
 import torch
 
-from stroke_exp import classic, report, runner, train
-from stroke_exp.config import MAIN_ENCODER, MODALITY_DROPOUT, SETTINGS
+from stroke_exp import classic, report, runner, textbase, train
+from stroke_exp.config import (CLINICAL_PLACEHOLDER, MAIN_ENCODER, MODALITY_DROPOUT, RADIOLOGY_PLACEHOLDER,
+                               SETTINGS)
+from stroke_exp.metrics import best_f1_threshold
 from synth import make_processed, make_stores
 
 FAST = replace(SETTINGS, train=replace(SETTINGS.train, max_epochs=3, patience=3, batch_size=32, num_workers=0,
@@ -42,6 +44,9 @@ def fast(monkeypatch):
     monkeypatch.setattr(runner, "SETTINGS", FAST)
     monkeypatch.setattr(classic, "GRIDS", GRIDS)
     monkeypatch.setattr(classic, "N_JOBS", 2)
+    monkeypatch.setattr(textbase, "TFIDF", {**textbase.TFIDF, "min_df": 2})
+    monkeypatch.setattr(textbase, "SVD_DIM", 8)
+    monkeypatch.setattr(textbase, "GRIDS", {"tfidf_lr": {"C": [1.0]}, "tfidf_tab_lr": {"C": [1.0], "tab_weight": [0.1, 1.0]}})
 
 
 # Modality dropout -------------------------------------------------------------------------------
@@ -142,15 +147,21 @@ def _prep_and_hidden(ctx):
 
 
 def test_registry():
-    assert runner.GROUPS["dropout"] == ["crossattn_mdrop", "mmtrans_mdrop"]
-    assert len(runner.GROUPS["removal"]) == 12 and "mmtrans_mdrop__no_text" in runner.GROUPS["removal"]
+    assert runner.GROUPS["dropout"] == ["crossattn_mdrop", "mmtrans_mdrop", "catboost_tfidf_mdrop"]
+    assert len(runner.GROUPS["removal"]) == 21 and "mmtrans_mdrop__no_text" in runner.GROUPS["removal"]
     e = runner.EXPERIMENTS["mmtrans__no_clinical"]
     assert e.family == "removal" and e.base == "mmtrans" and e.model == "mmtrans" and e.condition == "no_clinical"
+    e = runner.EXPERIMENTS["catboost_tfidf__no_text"]
+    assert e.family == "removal" and e.base == "catboost_tfidf" and e.condition == "no_text"
+    assert "tfidf_tab_lr__no_radiology" in runner.GROUPS["removal"]
+    e = runner.EXPERIMENTS["catboost_tfidf_mdrop"]
+    assert e.family == "classic_text" and e.model == "catboost_tfidf" and e.dropout
+    assert "catboost_tfidf_mdrop__no_clinical" in runner.GROUPS["removal"]
     assert "mmtrans_mdrop" not in report.FUSION_CANDIDATES  # never a main-method candidate
 
 
 # eICU from checkpoints ---------------------------------------------------------------------------
-@pytest.mark.parametrize("name", ["catboost", "strokeformer", "crossattn"])
+@pytest.mark.parametrize("name", ["catboost", "strokeformer", "crossattn", "catboost_tfidf", "tfidf_tab_lr"])
 def test_add_eicu_equals_training_with_eicu(tree, monkeypatch, tmp_path, name):
     processed, text, _ = tree
     on = runner.Context(processed_dir=processed, results_dir=tmp_path / "on", text_root=text)
@@ -190,21 +201,117 @@ def test_add_eicu_refuses_a_different_model(tree, tmp_path, monkeypatch):
         runner.add_eicu("tfidf_lr", folds=[2], device="cpu", ctx=c, log=_quiet)
 
 
+# Classical reference with text removed (step 5b) -------------------------------------------------
+def test_condition_texts(ctx):
+    df = ctx.mimic.df
+    assert textbase.condition_texts(df, "full").tolist() == df.text.tolist()
+    assert set(textbase.condition_texts(df, "no_text")) == set(ctx.eicu.df.text)  # one string: the eICU text
+    nr = textbase.condition_texts(df, "no_radiology").to_numpy()
+    assert all(t.endswith(f"radiology: {RADIOLOGY_PLACEHOLDER}") for t in nr)
+    head = lambda t: t.split(" [SEP] ")[0]
+    assert [head(t) for t in nr] == [head(t) for t in df.text]  # clinical part unchanged
+    nc = textbase.condition_texts(df, "no_clinical").to_numpy()
+    assert all(t.startswith(f"clinical: {CLINICAL_PLACEHOLDER} [SEP]") for t in nc)
+    tail = lambda t: t.split(" [SEP] ")[1]
+    assert [tail(t) for t in nc] == [tail(t) for t in df.text]
+
+
+def test_classic_removal(tree, tmp_path):
+    processed, text, _ = tree
+    c = runner.Context(processed_dir=processed, results_dir=tmp_path, text_root=text)
+    with pytest.raises(FileNotFoundError):  # the trained model's summary must exist first
+        runner.run_experiment("catboost_tfidf__no_text", folds=[0], device="cpu", ctx=c, log=_quiet)
+    runner.run_experiment("catboost_tfidf", folds=[0], device="cpu", ctx=c, log=_quiet)
+    base = json.loads(c.pred_path("catboost_tfidf", 0).with_suffix(".json").read_text())
+    full = pd.read_pickle(c.pred_path("catboost_tfidf", 0))
+    test = lambda d: d[d.split == "test"].prob.to_numpy()
+    out = {}
+    for cond in ("no_radiology", "no_clinical", "no_text"):
+        r = runner.run_experiment(f"catboost_tfidf__{cond}", folds=[0], device="cpu", ctx=c, log=_quiet)[0]
+        assert r["threshold"] == base["threshold"] and r["eicu"] is None and r["condition"] == cond
+        out[cond] = pd.read_pickle(c.pred_path(f"catboost_tfidf__{cond}", 0))
+        assert set(out[cond].split) == {"val", "test"}
+    assert c.ckpt_path("catboost_tfidf", 0, 0, ".pkl").exists()
+    assert not np.allclose(test(out["no_text"]), test(full))
+    # with no text, a test row gets the score of an eICU row with the same text: the base model's no-text input
+    f0 = c.folds[0]
+    pipe = runner.text_pipeline(c, runner.EXPERIMENTS["catboost_tfidf"], f0, log=_quiet)
+    _, A = runner._tab_arrays(c, f0, eicu=False)
+    eicu_text = pd.Series([c.eicu.df.text.iloc[0]] * len(f0.test))
+    np.testing.assert_allclose(pipe.predict(eicu_text, *A["test"]), test(out["no_text"]), atol=1e-9)
+    with pytest.raises(ValueError):  # one seed: the classical models are deterministic
+        runner.run_experiment("catboost_tfidf__no_text", folds=[0], device="cpu", ctx=c, log=_quiet, seed=1)
+    full.loc[full.split == "test", "prob"] = 0.5  # the saved predictions no longer match the refitted model
+    full.to_pickle(c.pred_path("catboost_tfidf", 0))
+    with pytest.raises(ValueError, match="differs"):
+        runner.run_experiment("catboost_tfidf__no_clinical", folds=[0], device="cpu", ctx=c, log=_quiet, force=True)
+
+
+def test_classic_dropout(tree, tmp_path, monkeypatch):
+    processed, text, _ = tree
+    c = runner.Context(processed_dir=processed, results_dir=tmp_path, text_root=text)
+    seen = {}
+    real = classic.grid_search
+
+    def spy(kind, xtr, ytr, *a, sample_weight=None, **kw):
+        seen.update(n=len(xtr), y=np.asarray(ytr), w=sample_weight)
+        return real(kind, xtr, ytr, *a, sample_weight=sample_weight, **kw)
+    monkeypatch.setattr(classic, "grid_search", spy)
+    f0 = c.folds[0]
+    s = runner.run_experiment("catboost_tfidf_mdrop", folds=[0], device="cpu", ctx=c, log=_quiet)[0]
+    n = len(f0.train)
+    assert seen["n"] == 4 * n  # every training row once per dropout condition
+    np.testing.assert_array_equal(seen["y"], np.tile(c.mimic.y[f0.train], 4))
+    assert sorted(set(np.round(seen["w"], 6))) == [0.15, 0.55] and seen["w"][:n].tolist() == [0.55] * n
+    assert s["eicu"] is not None
+    pipe = pd.read_pickle(c.ckpt_path("catboost_tfidf_mdrop", 0, 0, ".pkl"))["pipeline"]
+    assert pipe.vec.vocabulary_ == textbase.fit_tfidf(c.mimic.df.text.iloc[f0.train]).vocabulary_  # full-text fit
+    r = runner.run_experiment("catboost_tfidf_mdrop__no_text", folds=[0], device="cpu", ctx=c, log=_quiet)[0]
+    assert r["threshold"] == s["threshold"]
+    # a dropout model cannot be refitted from the standard recipe: its removal runs need the saved model
+    c.ckpt_path("catboost_tfidf_mdrop", 0, 0, ".pkl").unlink()
+    with pytest.raises(FileNotFoundError):
+        runner.run_experiment("catboost_tfidf_mdrop__no_clinical", folds=[0], device="cpu", ctx=c, log=_quiet)
+
+
 def test_report_e6_tables(tree, tmp_path):
     processed, text, _ = tree
     c = runner.Context(processed_dir=processed, results_dir=tmp_path, text_root=text)
     for n in ("catboost", "strokeformer", "crossattn", "crossattn_mdrop", "crossattn__no_text",
-              "crossattn_mdrop__no_text", "crossattn__no_radiology"):
+              "crossattn_mdrop__no_text", "crossattn__no_radiology", "catboost_tfidf", "catboost_tfidf__no_text",
+              "catboost_tfidf_mdrop", "catboost_tfidf_mdrop__no_text"):
         runner.run_experiment(n, device="cpu", ctx=c, log=_quiet)
     out = report.write_report(tmp_path, n_boot=30, log=_quiet, with_cohort=False, main_method="crossattn")
     t5b = out.split("## Table 5b")[1].split("\n## ")[0]
     assert "| Cross-attention fusion (paper) | modality dropout |" in t5b and "| CatBoost | tabular only |" in t5b
     assert "Cross-attention fusion (paper): dropout − standard | Both removed |" in t5b
     assert "dropout, no text − CatBoost" in t5b
+    assert "| CatBoost, tabular + TF-IDF SVD | standard |" in t5b
+    assert "| CatBoost, tabular + TF-IDF SVD | modality dropout |" in t5b
+    assert "CatBoost, tabular + TF-IDF SVD: dropout − standard | Both removed |" in t5b
+    assert ("Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD, modality dropout | Both removed |"
+            in t5b)
+    assert "Cross-attention fusion (paper), dropout − CatBoost, tabular + TF-IDF SVD | Both removed |" in t5b
     t6 = out.split("## Table 6")[1].split("\n## ")[0]
-    for n in ("CatBoost", "Strokeformer", "Cross-attention fusion (paper), modality dropout"):
+    for n in ("CatBoost", "Strokeformer", "Cross-attention fusion (paper), modality dropout",
+              "CatBoost, tabular + TF-IDF SVD"):
         assert f"| {n} |" in t6
     assert "| **Cross-attention fusion (paper)** |" in t6
+    # second threshold for rows without text: F1-optimal on the run's validation rows with no text
+    preds = report.load_predictions(tmp_path)
+    thr = report.no_text_thresholds(preds, "crossattn_mdrop")
+    v = preds["crossattn_mdrop__no_text"]["pred"]
+    v = v[(v.split == "val") & (v.fold == 2) & (v.seed == 0)]
+    assert thr[(0, 2)] == pytest.approx(best_f1_threshold(v.y.to_numpy(), v.prob.to_numpy()))
+    assert report.no_text_thresholds(preds, "catboost") is None  # tabular only: its one threshold
+    op = t6.split("### Operating point")[1].split("\n### ")[0]
+    assert "| Cross-attention fusion (paper), modality dropout |" in op and "| CatBoost |" in op
+    cmp6 = t6.split("### Comparisons on eICU")[1]
+    assert "| Cross-attention fusion (paper), modality dropout − CatBoost |" in cmp6
+    assert "| Cross-attention fusion (paper), modality dropout − CatBoost, tabular + TF-IDF SVD |" in cmp6
+    assert "| Cross-attention fusion (paper), modality dropout − Cross-attention fusion (paper) |" in cmp6
+    assert ("| Cross-attention fusion (paper), modality dropout − CatBoost, tabular + TF-IDF SVD, modality dropout |"
+            in cmp6)
     js = json.loads((tmp_path / "tables" / "summary.json").read_text())
     auc, lo, hi = js["eicu"]["catboost"]["ensemble_auc_ci"]
     assert lo <= auc <= hi

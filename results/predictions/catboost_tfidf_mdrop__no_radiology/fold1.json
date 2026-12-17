@@ -1,0 +1,49 @@
+{
+  "experiment": "catboost_tfidf_mdrop__no_radiology",
+  "fold": 1,
+  "seed": 0,
+  "threshold": 0.7979924198443009,
+  "val": {
+    "auc": 0.912331005933373,
+    "auprc": 0.7056349617022125,
+    "f1": 0.6524973432518597,
+    "recall": 0.5571687840290381,
+    "precision": 0.7871794871794872,
+    "specificity": 0.986168971838027,
+    "accuracy": 0.950091575091575,
+    "brier": 0.06604080573965947,
+    "threshold": 0.7979924198443009,
+    "n": 6552,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.9185807583035148,
+    "auprc": 0.6863098869691706,
+    "f1": 0.6399155227032736,
+    "recall": 0.551410373066424,
+    "precision": 0.7622641509433963,
+    "specificity": 0.9842473745624271,
+    "accuracy": 0.9479270061846224,
+    "brier": 0.06602195236786412,
+    "threshold": 0.7979924198443009,
+    "n": 13097,
+    "n_pos": 1099
+  },
+  "eicu": null,
+  "spec": {
+    "name": "catboost_tfidf_mdrop__no_radiology",
+    "display": "CatBoost, tabular + TF-IDF SVD, modality dropout, test: radiology removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "catboost_tfidf",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "catboost_tfidf_mdrop",
+    "condition": "no_radiology"
+  },
+  "base": "catboost_tfidf_mdrop",
+  "condition": "no_radiology",
+  "threshold_source": "catboost_tfidf_mdrop (full-text validation rows)"
+}
