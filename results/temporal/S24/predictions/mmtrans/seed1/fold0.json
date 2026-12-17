@@ -1,0 +1,85 @@
+{
+  "experiment": "mmtrans",
+  "fold": 0,
+  "seed": 1,
+  "threshold": 0.9526183009147644,
+  "val": {
+    "auc": 0.925710843111857,
+    "auprc": 0.7768475329037987,
+    "f1": 0.7777777777777777,
+    "recall": 0.7222222222222222,
+    "precision": 0.8425925925925926,
+    "specificity": 0.9890552068244004,
+    "accuracy": 0.9690337948488909,
+    "brier": 0.031620903625220596,
+    "threshold": 0.9526183009147644,
+    "n": 6717,
+    "n_pos": 504
+  },
+  "test": {
+    "auc": 0.9095850559484093,
+    "auprc": 0.7850643398281378,
+    "f1": 0.7773695811903013,
+    "recall": 0.7226775956284153,
+    "precision": 0.8410174880763116,
+    "specificity": 0.9805258033106135,
+    "accuracy": 0.9483552070905062,
+    "brier": 0.05117415468602597,
+    "threshold": 0.9526183009147644,
+    "n": 11734,
+    "n_pos": 1464
+  },
+  "eicu": null,
+  "spec": {
+    "name": "mmtrans",
+    "display": "MM-Trans (early fusion)",
+    "modality": "Tab + Text",
+    "family": "fusion_nn",
+    "model": "mmtrans",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "",
+    "condition": ""
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5516596391818097,
+      "val_loss": 0.47831946080091614,
+      "val_auc": 0.925710843111857,
+      "seconds": 218.8
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.4894323254409665,
+      "val_loss": 0.3975073074240077,
+      "val_auc": 0.9221211796054867,
+      "seconds": 227.4
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.4663784895953732,
+      "val_loss": 0.4486482788464649,
+      "val_auc": 0.9234001798584126,
+      "seconds": 229.5
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.45736737558086454,
+      "val_loss": 0.49511122402373314,
+      "val_auc": 0.9255527644289111,
+      "seconds": 229.6
+    }
+  ],
+  "best_epoch": 1,
+  "best_val_auc": 0.925710843111857,
+  "selected_on": "val_auc",
+  "n_params": 3108833,
+  "alpha": [
+    6.63932107496464,
+    0.540721115078908
+  ],
+  "seconds": 956.0
+}

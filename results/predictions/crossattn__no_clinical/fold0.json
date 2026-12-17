@@ -1,0 +1,49 @@
+{
+  "experiment": "crossattn__no_clinical",
+  "fold": 0,
+  "seed": 0,
+  "threshold": 0.3803190290927887,
+  "val": {
+    "auc": 0.9069060784273066,
+    "auprc": 0.7620748311639719,
+    "f1": 0.7395437262357416,
+    "recall": 0.705989110707804,
+    "precision": 0.7764471057884231,
+    "specificity": 0.9814538830932273,
+    "accuracy": 0.958421851289833,
+    "brier": 0.03596783053391905,
+    "threshold": 0.3803190290927887,
+    "n": 6590,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.9201792421917229,
+    "auprc": 0.7893332622478838,
+    "f1": 0.7538389948813401,
+    "recall": 0.7356948228882834,
+    "precision": 0.7729007633587787,
+    "specificity": 0.9800083998320034,
+    "accuracy": 0.9593264647085961,
+    "brier": 0.03497670580790767,
+    "threshold": 0.3803190290927887,
+    "n": 13006,
+    "n_pos": 1101
+  },
+  "eicu": null,
+  "spec": {
+    "name": "crossattn__no_clinical",
+    "display": "Cross-attention fusion (paper), test: clinical removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "crossattn",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "crossattn",
+    "condition": "no_clinical"
+  },
+  "base": "crossattn",
+  "condition": "no_clinical",
+  "threshold_source": "crossattn (full-text validation rows)"
+}

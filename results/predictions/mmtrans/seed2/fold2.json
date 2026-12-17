@@ -29,7 +29,19 @@
     "n": 13215,
     "n_pos": 1100
   },
-  "eicu": null,
+  "eicu": {
+    "auc": 0.6166247614564528,
+    "auprc": 0.10300923186681282,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9357762876155552,
+    "brier": 0.06508474867352455,
+    "threshold": 0.8530571460723877,
+    "n": 155986,
+    "n_pos": 10018
+  },
   "spec": {
     "name": "mmtrans",
     "display": "MM-Trans (early fusion)",
@@ -120,5 +132,9 @@
     5.923845355474831,
     0.5460927595857153
   ],
-  "seconds": 4509.3
+  "seconds": 4509.3,
+  "eicu_from_checkpoint": {
+    "check_rows": 256,
+    "max_gap": 0.0
+  }
 }

@@ -1,0 +1,150 @@
+{
+  "experiment": "tfidf_tab_lr",
+  "fold": 0,
+  "seed": 0,
+  "threshold": 0.8066547919908466,
+  "val": {
+    "auc": 0.9493685155804906,
+    "auprc": 0.8167740742148375,
+    "f1": 0.7674661105318039,
+    "recall": 0.7301587301587301,
+    "precision": 0.8087912087912088,
+    "specificity": 0.9859971028488653,
+    "accuracy": 0.9668006550543398,
+    "brier": 0.04675956872357374,
+    "threshold": 0.8066547919908466,
+    "n": 6717,
+    "n_pos": 504
+  },
+  "test": {
+    "auc": 0.9443586684118953,
+    "auprc": 0.8364557844698368,
+    "f1": 0.7716974555594284,
+    "recall": 0.7561475409836066,
+    "precision": 0.7879003558718861,
+    "specificity": 0.970983446932814,
+    "accuracy": 0.944179307993864,
+    "brier": 0.06771201114288167,
+    "threshold": 0.8066547919908466,
+    "n": 11734,
+    "n_pos": 1464
+  },
+  "eicu": null,
+  "spec": {
+    "name": "tfidf_tab_lr",
+    "display": "TF-IDF + tabular, logistic regression",
+    "modality": "Tab + Text",
+    "family": "classic_text",
+    "model": "tfidf_tab_lr",
+    "encoder": "",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "",
+    "condition": ""
+  },
+  "vocabulary": 200000,
+  "params": {
+    "C": 1.0,
+    "tab_weight": 1.0
+  },
+  "grid": [
+    {
+      "params": {
+        "C": 0.25,
+        "tab_weight": 0.1
+      },
+      "val_auc": 0.9478349926804779,
+      "seconds": 17.9
+    },
+    {
+      "params": {
+        "C": 1.0,
+        "tab_weight": 0.1
+      },
+      "val_auc": 0.9492123530027924,
+      "seconds": 33.8
+    },
+    {
+      "params": {
+        "C": 4.0,
+        "tab_weight": 0.1
+      },
+      "val_auc": 0.9463532046221568,
+      "seconds": 43.9
+    },
+    {
+      "params": {
+        "C": 16.0,
+        "tab_weight": 0.1
+      },
+      "val_auc": 0.9439692503429828,
+      "seconds": 59.1
+    },
+    {
+      "params": {
+        "C": 0.25,
+        "tab_weight": 0.3
+      },
+      "val_auc": 0.9477382293654626,
+      "seconds": 38.8
+    },
+    {
+      "params": {
+        "C": 1.0,
+        "tab_weight": 0.3
+      },
+      "val_auc": 0.9493423288087701,
+      "seconds": 62.0
+    },
+    {
+      "params": {
+        "C": 4.0,
+        "tab_weight": 0.3
+      },
+      "val_auc": 0.9465138381120999,
+      "seconds": 78.1
+    },
+    {
+      "params": {
+        "C": 16.0,
+        "tab_weight": 0.3
+      },
+      "val_auc": 0.9440791070438584,
+      "seconds": 91.5
+    },
+    {
+      "params": {
+        "C": 0.25,
+        "tab_weight": 1.0
+      },
+      "val_auc": 0.9477583484705648,
+      "seconds": 77.3
+    },
+    {
+      "params": {
+        "C": 1.0,
+        "tab_weight": 1.0
+      },
+      "val_auc": 0.9493685155804906,
+      "seconds": 154.9
+    },
+    {
+      "params": {
+        "C": 4.0,
+        "tab_weight": 1.0
+      },
+      "val_auc": 0.9465416216381934,
+      "seconds": 155.2
+    },
+    {
+      "params": {
+        "C": 16.0,
+        "tab_weight": 1.0
+      },
+      "val_auc": 0.9440957132893395,
+      "seconds": 189.5
+    }
+  ],
+  "seconds": 1163.6
+}

@@ -321,12 +321,99 @@ explanation figures. The user dropped P3 (LoRA fine-tuning, LLM baselines) on 20
   - with dropout, the no-text AUC reaches the level of tabular-only models;
   - the full-text AUC stays within the seed variability of the model trained without dropout.
 - **Decision:** if dropout costs full-text AUC on validation, the paper reports both models and does not hide the trade-off.
+- **Implementation** (2026-12-16; the user opened eICU on that day, `PREDICT_EICU = True`):
+  - **eICU predictions.** Every model trained in setting R with cross-validation predicts the eICU cohort.
+    - Models trained before that day get their eICU predictions from their saved checkpoints (`run.py eicu`). This needs no retraining.
+    - The fold's preprocessing is refitted on the same training rows, which is deterministic. Before the eICU rows are added, the reloaded model must reproduce its saved predictions on 256 test rows (maximum gap at most 1e-4).
+    - Strict settings and the temporal split do not predict eICU: eICU has no counterpart of the strict features or of the anchor-year split.
+  - **Dropout models** `crossattn_mdrop` and `mmtrans_mdrop`. Each row's condition is drawn anew for each epoch, from (seed, epoch) only, so a run can be reproduced. The input sources are:
+    - full: the "both" store;
+    - clinical removed: the "radiology" store;
+    - radiology removed: the "clinical" store;
+    - both removed: the single sequence of the eICU store.
+
+    A test checks that this sequence equals the both-placeholder sequence of the MIMIC stores. For a row without a stream, a draw that removes that stream leaves the input unchanged.
+  - **Checkpoint and threshold of the dropout models:** chosen on full-text validation rows, the same rule as for every other model. The decision above compares full-text AUC, and one rule keeps the comparison fair.
+  - **Removal experiments** `<model>__<condition>`, for 4 trained models (cross-attention and MM-Trans, with and without dropout) and 3 conditions (radiology removed, clinical removed, both removed):
+    - the trained run's checkpoint predicts the same validation and test rows with the text removed;
+    - nothing is trained;
+    - the threshold stays the trained run's own. A deployed model has one threshold, and choosing it per condition would use knowledge of which text is missing.
+  - **Report**:
+    - **Table 5b:** pooled AUC / AUPRC by condition, and dropout against standard training under each condition. The dropout model with no text is compared with CatBoost and the Strokeformer, the test of the first target.
+    - **Table 6:** each model's mean over runs, and the AUC and AUPRC of its averaged probability, with patient-bootstrap CIs and the paired ΔAUC against the main method.
+    - Table 6 leaves out the text-only and late-fusion models: on eICU every row has the same text, so a text model gives every row one score.
+- **Results** (2026-12-17; 3 seeds × 5 folds; `results/tables/results.md`, Tables 5b and 6):
+
+  | Model (training) | Full text | Radiology removed | Clinical removed | Both removed | eICU, averaged probability |
+  |---|---|---|---|---|---|
+  | Cross-attention (standard) | 0.949 / 0.829 | 0.917 / 0.728 | 0.911 / 0.767 | 0.668 / 0.201 | 0.684 / 0.146 |
+  | Cross-attention (dropout) | 0.950 / 0.833 | 0.928 / 0.762 | 0.921 / 0.779 | 0.814 / 0.362 | 0.786 / 0.249 |
+  | MM-Trans (standard) | 0.949 / 0.827 | 0.917 / 0.729 | 0.913 / 0.769 | 0.637 / 0.168 | 0.646 / 0.121 |
+  | MM-Trans (dropout) | 0.951 / 0.837 | 0.929 / 0.763 | 0.915 / 0.777 | 0.814 / 0.364 | 0.790 / 0.253 |
+  | CatBoost (tabular only) | 0.834 / 0.399 | | | | 0.805 / 0.281 |
+  | Strokeformer (tabular only) | 0.829 / 0.387 | | | | 0.797 / 0.271 |
+
+  Cells are pooled AUC / AUPRC on the MIMIC-IV test folds; the last column is eICU AUC / AUPRC of the probability averaged over runs.
+  - **Second target met:** dropout costs no full-text accuracy.
+    - Validation AUC is 0.9513 with dropout against 0.9502 without for MM-Trans, and 0.9502 against 0.9494 for cross-attention.
+    - On test, ΔAUC is +0.0017 (DeLong p = 0.112) for MM-Trans and +0.0004 (p = 0.970) for cross-attention.
+    - ΔAUPRC is positive for both: +0.0096 (95% CI +0.0067 to +0.0127) and +0.0045 (+0.0016 to +0.0074).
+    - Because there is no trade-off, the Decision rule above does not apply.
+  - **Dropout fixes missing text.** With both streams removed, AUC rises by +0.146 (cross-attention) and +0.176 (MM-Trans).
+    - With one stream removed, it rises by +0.010 to +0.012.
+    - The one exception is MM-Trans with clinical text removed: +0.0017 (p = 0.650).
+  - **First target narrowly missed:**
+    - With no text, the dropout models reach 0.814. That is 0.020 below CatBoost (CI -0.023 to -0.017) and 0.014 below the Strokeformer (CI -0.016 to -0.012).
+    - On eICU the gap is 0.007 to 0.019 AUC (0.786-0.790 against 0.797-0.805).
+    - The paper must say this: without text, a dedicated tabular model is still slightly better.
+  - **eICU threshold does not transfer.** At their full-text MIMIC thresholds the dropout models have F1 0.14-0.15 and recall about 0.11 on eICU, against F1 0.32 and recall 0.34 for CatBoost.
+    - The cause: the threshold is chosen on full-text validation rows, and no-text probabilities sit lower.
+    - Their AUC is close to the tabular models', so the problem is the operating point, not the ranking.
+  - **Main method unchanged:** Table 6's reference is still MM-Trans with standard training, which scores 0.646 on eICU. Whether the dropout model should replace it as the main method is open; the user decides.
 
 **E7. Temporal validation.**
 
 - **Split:** train and validation on anchor year groups 2008-2016 (53,657 admissions); test on 2017-2019 (11,734 admissions, 12.5% stroke). Validation is a patient-grouped, stratified 12.5% of the earlier rows, the same fraction and method as the CV folds. MIMIC's anchor-year group is per patient, so no patient is on both sides; the builder checks it. File: `splits_temporal.json` in `mimic_stroke` and in every view; loader `data.load_temporal_split`.
 - **Models:** CatBoost, Strokeformer, text-only, late fusion, cross-attention, the main method and TF-IDF + tabular; 3 seeds for neural models; settings R and S24.
 - **Placement:** this is the external check for the multimodal models, because eICU has no text.
+- **Implementation** (2026-12-16):
+  - **Running:** `--split temporal` runs the usual runner on the one split as fold 0. Results go to `results/temporal/<setting>/`, and the seeds work as in cross-validation.
+  - **Models added to the list above:**
+    - CatBoost + TF-IDF SVD, the classical reference of story B (decided 2026-12-15);
+    - both late fusions, which cost no training.
+  - **Reports:**
+    - `report --split temporal --setting R|S24`: the reference is the main method of R;
+    - `temporal`: writes `results/tables/temporal.md` with cross-validation and the temporal split side by side.
+- **Results** (2026-12-17; `results/tables/temporal.md`). Neural models use 3 seeds; CatBoost, TF-IDF + tabular and CatBoost + TF-IDF use 1.
+
+  | Model | R: CV | R: temporal (95% CI) / AUPRC | S24: CV | S24: temporal (95% CI) / AUPRC |
+  |---|---|---|---|---|
+  | CatBoost | 0.834 | 0.834 (0.822-0.846) / 0.477 | 0.837 | 0.830 (0.819-0.842) / 0.470 |
+  | Strokeformer | 0.829 | 0.822 (0.810-0.835) / 0.470 | 0.828 | 0.822 (0.810-0.833) / 0.461 |
+  | BioClinicalModernBERT | 0.941 | 0.941 (0.932-0.949) / 0.855 | 0.891 | 0.883 (0.871-0.895) / 0.783 |
+  | TF-IDF + tabular LR | 0.948 | 0.944 (0.937-0.952) / 0.837 | 0.920 | 0.911 (0.901-0.921) / 0.793 |
+  | CatBoost + TF-IDF SVD | 0.946 | 0.941 (0.934-0.949) / 0.828 | 0.923 | 0.913 (0.903-0.923) / 0.779 |
+  | Late fusion (Strokeformer) | 0.942 | 0.942 (0.934-0.950) / 0.845 | 0.921 | 0.917 (0.908-0.927) / 0.798 |
+  | Late fusion (CatBoost) | 0.942 | 0.942 (0.934-0.950) / 0.849 | 0.922 | 0.921 (0.911-0.930) / 0.797 |
+  | Cross-attention | 0.949 | 0.951 (0.943-0.958) / 0.862 | 0.926 | 0.916 (0.906-0.926) / 0.805 |
+  | MM-Trans | 0.949 | 0.949 (0.941-0.956) / 0.856 | 0.924 | 0.917 (0.907-0.927) / 0.809 |
+
+  - **No drift in R.** Every model's temporal AUC is within 0.007 of its CV AUC. AUPRC is higher than in CV because the 2017-2019 test rows have 12.5% stroke, against 8.4% overall.
+  - **S24 loses a little more:** 0.001-0.010 AUC (MM-Trans 0.924 to 0.917, text-only 0.891 to 0.883, both late fusions the least).
+  - **MM-Trans against the classical references** (ΔAUC with bootstrap CI and DeLong p, ΔAUPRC):
+
+    | Comparison | ΔAUC (95% CI) | DeLong p | ΔAUPRC |
+    |---|---|---|---|
+    | R, vs TF-IDF + tabular LR | +0.0045 (+0.0009 to +0.0077) | 0.318 | +0.020 |
+    | R, vs CatBoost + TF-IDF | +0.0075 (+0.0033 to +0.0116) | 0.037 | +0.029 |
+    | S24, vs TF-IDF + tabular LR | +0.0062 (+0.0020 to +0.0103) | 0.729 | +0.016 |
+    | S24, vs CatBoost + TF-IDF | +0.0036 (-0.0015 to +0.0089) | 0.256 | +0.030 |
+
+    - The bootstrap CI and DeLong disagree, because DeLong reports the maximum p over seed pairs and is the more conservative of the two.
+    - The AUPRC gain is consistent: +0.016 to +0.030.
+  - **Joint fusion against late fusion in S24:** they tie on AUC, ΔAUC -0.0008 (p = 0.976) and -0.0039 (p = 0.441). MM-Trans keeps an AUPRC lead of +0.011 to +0.012.
+    - In R, MM-Trans leads late fusion by +0.0068 AUC (p = 0.006 and 0.046).
+  - **Cross-attention ties MM-Trans** in both settings (p = 0.539 and 0.825), as in CV.
 
 **E8. Subgroups and fairness** (CPU, from pooled predictions; R and S24).
 

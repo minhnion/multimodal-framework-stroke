@@ -1,0 +1,49 @@
+{
+  "experiment": "crossattn__no_text",
+  "fold": 2,
+  "seed": 2,
+  "threshold": 0.90879225730896,
+  "val": {
+    "auc": 0.6098272725773921,
+    "auprc": 0.15425042357870125,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9157329240214889,
+    "brier": 0.0779759349069233,
+    "threshold": 0.90879225730896,
+    "n": 6515,
+    "n_pos": 549
+  },
+  "test": {
+    "auc": 0.597135894646006,
+    "auprc": 0.15809950249497493,
+    "f1": 0.0,
+    "recall": 0.0,
+    "precision": 0.0,
+    "specificity": 1.0,
+    "accuracy": 0.9167612561483163,
+    "brier": 0.07734619747494562,
+    "threshold": 0.90879225730896,
+    "n": 13215,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "crossattn__no_text",
+    "display": "Cross-attention fusion (paper), test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "crossattn",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "crossattn",
+    "condition": "no_text"
+  },
+  "base": "crossattn",
+  "condition": "no_text",
+  "threshold_source": "crossattn (full-text validation rows)"
+}

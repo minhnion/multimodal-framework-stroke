@@ -34,8 +34,8 @@ See [README.md](README.md) for setup and commands.
 - **`third_party/Strokeformer` is used unchanged.** It is the authors' repo at commit `55cc3a8`. Code
   imports `FITransformer_model.py` from it; do not edit files there.
 - **Current scope:** Tables 2 and 3 are done. The main method is MM-Trans (early fusion) and the fusion
-  encoder is BioClinical-ModernBERT. Tables 4-5 and the analyses come next, on the main method. eICU
-  (Table 6) is on hold: keep `PREDICT_EICU = False` until the user says otherwise.
+  encoder is BioClinical-ModernBERT. The paper experiments (E1-E13) are in `specs/03-paper-experiments.md`. eICU
+  (Table 6) was opened by the user on 2026-12-16 (`PREDICT_EICU = True`, E6).
 
 ## Environment
 

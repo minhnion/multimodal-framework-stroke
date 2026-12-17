@@ -29,7 +29,19 @@
     "n": 13097,
     "n_pos": 1099
   },
-  "eicu": null,
+  "eicu": {
+    "auc": 0.6762594504888461,
+    "auprc": 0.1458123165065687,
+    "f1": 0.029667910804861707,
+    "recall": 0.01547215012976642,
+    "precision": 0.35962877030162416,
+    "specificity": 0.9981091746136139,
+    "accuracy": 0.9350005769748567,
+    "brier": 0.07341878118885578,
+    "threshold": 0.8519108891487122,
+    "n": 155986,
+    "n_pos": 10018
+  },
   "spec": {
     "name": "crossattn",
     "display": "Cross-attention fusion (paper)",
@@ -106,5 +118,9 @@
     5.9358941084868935,
     0.5459905941894053
   ],
-  "seconds": 1452.2
+  "seconds": 1452.2,
+  "eicu_from_checkpoint": {
+    "check_rows": 256,
+    "max_gap": 0.0
+  }
 }

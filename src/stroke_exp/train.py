@@ -34,13 +34,44 @@ class RowDataset(Dataset):
     def __len__(self) -> int:
         return len(self.x_num)
 
+    def tokens(self, i: int) -> np.ndarray:
+        return np.asarray(self.store.get(int(self.store_rows[i])))
+
     def __getitem__(self, i: int):
         item = {"i": i, "x_num": self.x_num[i], "x_cat": self.x_cat[i]}
         if self.y is not None:
             item["y"] = self.y[i]
         if self.store is not None:
-            item["tokens"] = np.asarray(self.store.get(int(self.store_rows[i])))
+            item["tokens"] = self.tokens(i)
         return item
+
+
+class MixedTextDataset(RowDataset):
+    """Training rows whose text input is drawn anew for every epoch from several sources (E6 modality
+    dropout). sources: (store, store row of every dataset row), one per condition; probs: the chance
+    of each condition. The draw depends only on (seed, epoch), so a run is reproducible."""
+
+    def __init__(self, x_num: np.ndarray, x_cat: np.ndarray, y: np.ndarray, sources: list[tuple[TokenStore, np.ndarray]],
+                 probs, seed: int):
+        super().__init__(x_num, x_cat, y, sources[0][0], sources[0][1])
+        self.sources = [(st, np.asarray(rows)) for st, rows in sources]
+        if any(len(rows) != len(self.x_num) for _, rows in self.sources):
+            raise ValueError("every source must give one store row per dataset row")
+        if any(st.hidden != self.store.hidden for st, _ in self.sources):
+            raise ValueError("sources must share the hidden size")
+        self.probs = np.asarray(probs, dtype=float)
+        if len(self.probs) != len(self.sources) or not np.isclose(self.probs.sum(), 1.0):
+            raise ValueError("one probability per source, summing to 1")
+        self.seed = seed
+        self.set_epoch(1)
+
+    def set_epoch(self, epoch: int) -> None:
+        rng = np.random.default_rng([self.seed, epoch])
+        self.source = rng.choice(len(self.sources), size=len(self.x_num), p=self.probs)
+
+    def tokens(self, i: int) -> np.ndarray:
+        store, rows = self.sources[self.source[i]]
+        return np.asarray(store.get(int(rows[i])))
 
 
 def collate(items: list[dict]) -> dict:
@@ -161,6 +192,8 @@ def fit(model: nn.Module, train_ds: RowDataset, val_ds: RowDataset, cfg: TrainCo
     sched = linear_warmup_schedule(opt, int(cfg.warmup_frac * total), total)
     best, best_state, history, bad = -math.inf, None, [], 0
     for epoch in range(1, cfg.max_epochs + 1):
+        if hasattr(train_ds, "set_epoch"):
+            train_ds.set_epoch(epoch)  # before the loader starts its workers, which copy the dataset
         model.train()
         t, run, n = time.time(), 0.0, 0
         for batch in train_loader:

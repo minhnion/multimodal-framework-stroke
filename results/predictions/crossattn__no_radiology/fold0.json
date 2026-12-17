@@ -1,0 +1,49 @@
+{
+  "experiment": "crossattn__no_radiology",
+  "fold": 0,
+  "seed": 0,
+  "threshold": 0.3803190290927887,
+  "val": {
+    "auc": 0.9137686105047982,
+    "auprc": 0.7297281881103376,
+    "f1": 0.6837606837606838,
+    "recall": 0.5807622504537205,
+    "precision": 0.8311688311688312,
+    "specificity": 0.9892366285808909,
+    "accuracy": 0.9550834597875569,
+    "brier": 0.03883820545348967,
+    "threshold": 0.3803190290927887,
+    "n": 6590,
+    "n_pos": 551
+  },
+  "test": {
+    "auc": 0.9146905127292551,
+    "auprc": 0.7254705371536656,
+    "f1": 0.6822033898305084,
+    "recall": 0.5849227974568574,
+    "precision": 0.818297331639136,
+    "specificity": 0.9879882402351953,
+    "accuracy": 0.9538674457942488,
+    "brier": 0.03876453631032884,
+    "threshold": 0.3803190290927887,
+    "n": 13006,
+    "n_pos": 1101
+  },
+  "eicu": null,
+  "spec": {
+    "name": "crossattn__no_radiology",
+    "display": "Cross-attention fusion (paper), test: radiology removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "crossattn",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "crossattn",
+    "condition": "no_radiology"
+  },
+  "base": "crossattn",
+  "condition": "no_radiology",
+  "threshold_source": "crossattn (full-text validation rows)"
+}

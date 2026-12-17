@@ -1,0 +1,49 @@
+{
+  "experiment": "mmtrans_mdrop__no_text",
+  "fold": 3,
+  "seed": 2,
+  "threshold": 0.9886149168014526,
+  "val": {
+    "auc": 0.8095268083932357,
+    "auprc": 0.36250449550461056,
+    "f1": 0.02146690518783542,
+    "recall": 0.0108499095840868,
+    "precision": 1.0,
+    "specificity": 1.0,
+    "accuracy": 0.9169071851739329,
+    "brier": 0.07384275084952624,
+    "threshold": 0.9886149168014526,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.8136792719332402,
+    "auprc": 0.3610082210666694,
+    "f1": 0.007233273056057866,
+    "recall": 0.0036363636363636364,
+    "precision": 0.6666666666666666,
+    "specificity": 0.9998320315780633,
+    "accuracy": 0.9155839163527332,
+    "brier": 0.07134592407237639,
+    "threshold": 0.9886149168014526,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "mmtrans_mdrop__no_text",
+    "display": "MM-Trans (early fusion), modality dropout, test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "mmtrans",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "mmtrans_mdrop",
+    "condition": "no_text"
+  },
+  "base": "mmtrans_mdrop",
+  "condition": "no_text",
+  "threshold_source": "mmtrans_mdrop (full-text validation rows)"
+}

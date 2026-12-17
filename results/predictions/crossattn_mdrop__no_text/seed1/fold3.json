@@ -1,0 +1,49 @@
+{
+  "experiment": "crossattn_mdrop__no_text",
+  "fold": 3,
+  "seed": 1,
+  "threshold": 0.8947098255157471,
+  "val": {
+    "auc": 0.809450337222867,
+    "auprc": 0.34512824694377986,
+    "f1": 0.11352253756260434,
+    "recall": 0.06148282097649186,
+    "precision": 0.7391304347826086,
+    "specificity": 0.9980099502487563,
+    "accuracy": 0.9193376879842017,
+    "brier": 0.06768777371804886,
+    "threshold": 0.8947098255157471,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.8103057788772074,
+    "auprc": 0.35265678183837396,
+    "f1": 0.09747899159663867,
+    "recall": 0.05272727272727273,
+    "precision": 0.6444444444444445,
+    "specificity": 0.9973125052490132,
+    "accuracy": 0.917429076651034,
+    "brier": 0.06647586953713852,
+    "threshold": 0.8947098255157471,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "crossattn_mdrop__no_text",
+    "display": "Cross-attention fusion (paper), modality dropout, test: both removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "crossattn",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "crossattn_mdrop",
+    "condition": "no_text"
+  },
+  "base": "crossattn_mdrop",
+  "condition": "no_text",
+  "threshold_source": "crossattn_mdrop (full-text validation rows)"
+}

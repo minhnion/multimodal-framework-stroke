@@ -21,7 +21,7 @@ it is explicit and workable, and every deviation is written down with its reason
 | Table 3: text-only models, choice of the fusion text encoder | done: BioClinical-ModernBERT |
 | Table 2: tabular, text and fusion models, choice of the main method | done: MM-Trans (early fusion) |
 | Tables 4-5 (ablations, text streams), analyses (SHAP, attention) | not yet run on the main method |
-| Table 6 (eICU external validation) | on hold (`PREDICT_EICU = False`) |
+| Table 6 (eICU external validation) | opened 2026-12-16 (`PREDICT_EICU = True`), E6 in specs/03 |
 
 The current results are in [results/tables/results.md](results/tables/results.md). An earlier, superseded run
 is archived in [results_frozen_v1/](results_frozen_v1/README.md) for reference only.

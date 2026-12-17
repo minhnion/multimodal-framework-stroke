@@ -1,0 +1,99 @@
+{
+  "experiment": "text_bioclinicalmodernbert",
+  "fold": 0,
+  "seed": 2,
+  "threshold": 0.9089109301567078,
+  "val": {
+    "auc": 0.9036997437528583,
+    "auprc": 0.7809329151186406,
+    "f1": 0.7769145394006659,
+    "recall": 0.6944444444444444,
+    "precision": 0.8816120906801007,
+    "specificity": 0.9924352164815708,
+    "accuracy": 0.9700759267530147,
+    "brier": 0.030016878021241346,
+    "threshold": 0.9089109301567078,
+    "n": 6717,
+    "n_pos": 504
+  },
+  "test": {
+    "auc": 0.8828647354754949,
+    "auprc": 0.7873728361528797,
+    "f1": 0.7737504769172071,
+    "recall": 0.6926229508196722,
+    "precision": 0.8764044943820225,
+    "specificity": 0.9860759493670886,
+    "accuracy": 0.9494630986875746,
+    "brier": 0.04827506595698627,
+    "threshold": 0.9089109301567078,
+    "n": 11734,
+    "n_pos": 1464
+  },
+  "eicu": null,
+  "spec": {
+    "name": "text_bioclinicalmodernbert",
+    "display": "BioClinicalModernBERT",
+    "modality": "Text",
+    "family": "text_nn",
+    "model": "textonly",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "",
+    "condition": ""
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5739155321569283,
+      "val_loss": 0.6798899150276727,
+      "val_auc": 0.9012755512634799,
+      "seconds": 96.3
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.5297748575728303,
+      "val_loss": 0.4423592763884833,
+      "val_auc": 0.8971546475771488,
+      "seconds": 90.8
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.5062030246664627,
+      "val_loss": 0.48622332343179164,
+      "val_auc": 0.9036997437528583,
+      "seconds": 91.4
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.49957438496659295,
+      "val_loss": 0.532622425105532,
+      "val_auc": 0.9000114008262246,
+      "seconds": 91.8
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.49599930334488634,
+      "val_loss": 0.4410355838609936,
+      "val_auc": 0.9013165878508708,
+      "seconds": 91.1
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.4906411252017869,
+      "val_loss": 0.5181248407476499,
+      "val_auc": 0.9010938406158105,
+      "seconds": 89.9
+    }
+  ],
+  "best_epoch": 3,
+  "best_val_auc": 0.9036997437528583,
+  "selected_on": "val_auc",
+  "n_params": 592385,
+  "alpha": [
+    6.63932107496464,
+    0.540721115078908
+  ],
+  "seconds": 586.4
+}

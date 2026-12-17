@@ -1,0 +1,49 @@
+{
+  "experiment": "mmtrans_mdrop__no_radiology",
+  "fold": 3,
+  "seed": 1,
+  "threshold": 0.9135830998420715,
+  "val": {
+    "auc": 0.9325350342920719,
+    "auprc": 0.7751769014165457,
+    "f1": 0.7116827438370846,
+    "recall": 0.6003616636528029,
+    "precision": 0.8736842105263158,
+    "specificity": 0.9920398009950249,
+    "accuracy": 0.9591371715023546,
+    "brier": 0.03665885874353302,
+    "threshold": 0.9135830998420715,
+    "n": 6583,
+    "n_pos": 553
+  },
+  "test": {
+    "auc": 0.9306028921108287,
+    "auprc": 0.7735216364775798,
+    "f1": 0.7233368532206969,
+    "recall": 0.6227272727272727,
+    "precision": 0.8627204030226701,
+    "specificity": 0.9908457210044511,
+    "accuracy": 0.9597140001537634,
+    "brier": 0.03574818384697972,
+    "threshold": 0.9135830998420715,
+    "n": 13007,
+    "n_pos": 1100
+  },
+  "eicu": null,
+  "spec": {
+    "name": "mmtrans_mdrop__no_radiology",
+    "display": "MM-Trans (early fusion), modality dropout, test: radiology removed",
+    "modality": "Tab + Text",
+    "family": "removal",
+    "model": "mmtrans",
+    "encoder": "bioclinicalmodernbert",
+    "variant": "both",
+    "members": [],
+    "dropout": false,
+    "base": "mmtrans_mdrop",
+    "condition": "no_radiology"
+  },
+  "base": "mmtrans_mdrop",
+  "condition": "no_radiology",
+  "threshold_source": "mmtrans_mdrop (full-text validation rows)"
+}

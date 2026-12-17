@@ -60,10 +60,11 @@ designed in `specs/03-paper-experiments.md`. That file overrides point 3 above.
 - **Model selection: validation only.** Mean validation AUC over the 5 folds; candidates within 0.002
   of the best are tied and the tie goes to the higher mean validation AUPRC. This picks the fusion
   encoder (Table 3) and the main method (Table 2). Test rows play no part in any choice.
-- **eICU (on hold).** Not predicted until the MIMIC-IV tables are reviewed (`PREDICT_EICU = False`);
-  the checkpoints are kept. When enabled, each of the 5 fold models predicts the whole cohort at its
-  own threshold, and the table gives the mean over the 5 models and the AUC of their averaged
-  probability.
+- **eICU (opened by the user on 2026-12-16, `PREDICT_EICU = True`).** Each run's model predicts the
+  whole cohort at its own MIMIC-IV threshold. Models trained before that day get their eICU predictions
+  from their saved checkpoints (`run.py eicu`), with no retraining. The table gives the mean over runs,
+  and the AUC and AUPRC of the runs' averaged probability with patient-bootstrap CIs. Details are in
+  specs/03, E6.
 
 ## Neural network training (paper section 4.4)
 

@@ -56,7 +56,7 @@ def test_classic(ctx, name):
     pred = pd.read_pickle(ctx.pred_path(name, 0))
     f0 = ctx.folds[0]
     assert (pred.split == "test").sum() == len(f0.test) and (pred.split == "val").sum() == len(f0.val)
-    assert (pred.split == "eicu").sum() == 0  # Table 6 on hold: no eICU predictions by default
+    assert (pred.split == "eicu").sum() == len(ctx.eicu.df)  # setting R with cross-validation predicts eICU
     assert pred.prob.between(0, 1).all()
     assert set(pred[pred.split == "test"].hadm_id) == set(ctx.mimic.ids[f0.test])
 
@@ -75,7 +75,7 @@ def test_neural(ctx, name):
     if name in (TEXT, "crossattn"):
         assert s["test"]["auc"] > 0.8, s["test"]  # the synthetic text is nearly deterministic
     pred = pd.read_pickle(ctx.pred_path(name, 0))
-    assert set(pred.split) == {"val", "test"} and pred.prob.notna().all()
+    assert set(pred.split) == {"val", "test", "eicu"} and pred.prob.notna().all()  # R, cross-validation
     assert (ctx.results / "checkpoints" / name / "fold0.pt").exists()
 
 
@@ -169,7 +169,7 @@ def test_report_tables(ctx):
     assert 0 <= t["p"] <= 1 and t["ci"][0] <= t["ci"][1]
     text = report.write_report(ctx.results, n_boot=50, log=_quiet, with_cohort=False)
     assert "Table 2" in text and "Main method" in text and "not run" in text and "Key comparisons" in text
-    assert "Table 6" not in text
+    assert "Table 6" in text and "| CatBoost | 5 |" in text.split("## Table 6")[1]
     assert (ctx.results / "tables" / "results.md").exists()
     js = json.loads((ctx.results / "tables" / "summary.json").read_text())
     assert js["selection"]["main_method"] == chosen

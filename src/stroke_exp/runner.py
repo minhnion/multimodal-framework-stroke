@@ -7,6 +7,13 @@ results/predictions/<experiment>/fold<k>.pkl with a fold<k>.json summary next to
 
 Seeds: seed 0 is the original run (paths above, random seed SEED + k). Seed s > 0 repeats the
 experiment with random seed SEED + k + 1000 s and writes results/predictions/<experiment>/seed<s>/.
+
+Splits: "cv" is the 5-fold cross-validation; "temporal" (E7) is one split by anchor-year group, run as
+fold 0 in results/temporal/<setting>/. eICU is predicted only in setting R with cross-validation.
+
+E6 (specs/03): `<model>_mdrop` trains with modality dropout (config.MODALITY_DROPOUT); the "removal"
+family `<model>__<condition>` takes a trained model's checkpoint and predicts the same validation and
+test rows with text removed (config.REMOVAL_CONDITIONS), at the trained model's own threshold.
 """
 
 from __future__ import annotations
@@ -22,13 +29,14 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 from . import classic, textbase
-from .config import ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, PREDICT_EICU, SEED, SETTING_COHORTS, SETTINGS, results_dir_for
-from .data import Cohort, Fold, TabularPreprocessor, class_weights, load_cohort, load_folds
+from .config import (ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, MODALITY_DROPOUT, PREDICT_EICU, REMOVAL_CONDITIONS, SEED,
+                     SETTING_COHORTS, SETTINGS, SPLITS, results_dir_for)
+from .data import Cohort, Fold, TabularPreprocessor, class_weights, load_cohort, load_folds, load_temporal_split
 from .metrics import best_f1_threshold, binary_metrics
 from .models import FUSION_MODELS, TabTransformer, TabularModel, TextOnlyModel
 from .strokeformer import StrokeformerModel
 from .textenc import TokenStore, store_dir
-from .train import RowDataset, fit, predict
+from .train import MixedTextDataset, RowDataset, fit, predict
 
 
 @dataclass(frozen=True)
@@ -41,9 +49,15 @@ class Exp:
     encoder: str = ""
     variant: str = "both"
     members: tuple = ()  # late fusion: (tabular model, text model)
+    dropout: bool = False  # E6: modality dropout during training
+    base: str = ""  # removal family: the trained experiment whose checkpoints are evaluated
+    condition: str = ""  # removal family: a key of REMOVAL_CONDITIONS
 
 
 TEXT_STREAMS = ("clinical", "radiology")  # E5 store variants
+FUSION_DISPLAY = {"crossattn": "Cross-attention fusion (paper)", "mmtrans": "MM-Trans (early fusion)"}
+REMOVAL_LABELS = {"no_radiology": "radiology removed", "no_clinical": "clinical removed", "no_text": "both removed"}
+DROPOUT_BASES = [m for m in FUSION_DISPLAY] + [f"{m}_mdrop" for m in FUSION_DISPLAY]  # E6 models tested with text removed
 
 _EXPS = [
     Exp("lr", "Logistic Regression", "Tabular", "classic", "lr"),
@@ -75,9 +89,14 @@ _EXPS = [
     *[Exp(f"text_{MAIN_ENCODER}_{v}", f"{ENCODERS[MAIN_ENCODER].name}, {v} text only", "Text", "text_nn", "textonly",
           MAIN_ENCODER, variant=v) for v in TEXT_STREAMS],
     *[Exp(f"{m}_{v}", f"{d}, {v} text only", "Tab + Text", "fusion_nn", m, MAIN_ENCODER, variant=v)
-      for m, d in (("crossattn", "Cross-attention fusion (paper)"), ("mmtrans", "MM-Trans (early fusion)"))
-      for v in TEXT_STREAMS],
+      for m, d in FUSION_DISPLAY.items() for v in TEXT_STREAMS],
+    # E6 (specs/03): modality dropout during training
+    *[Exp(f"{m}_mdrop", f"{d}, modality dropout", "Tab + Text", "fusion_nn", m, MAIN_ENCODER, dropout=True)
+      for m, d in FUSION_DISPLAY.items()],
 ]
+_EXPS += [Exp(f"{b.name}__{c}", f"{b.display}, test: {REMOVAL_LABELS[c]}", "Tab + Text", "removal", b.model, b.encoder,
+              base=b.name, condition=c)
+          for b in _EXPS if b.name in DROPOUT_BASES for c in REMOVAL_CONDITIONS]
 EXPERIMENTS = {e.name: e for e in _EXPS}
 GROUPS = {
     "classic": ["lr", "svm", "rf", "xgboost", "lightgbm", "catboost"],
@@ -88,33 +107,62 @@ GROUPS = {
     "shortcut": ["flag_radiology", "catboost_flags"],
     "classic_text": ["tfidf_lr", "tfidf_tab_lr", "catboost_tfidf"],
     "streams": [f"{m}_{v}" for m in (f"text_{MAIN_ENCODER}", "crossattn", "mmtrans") for v in TEXT_STREAMS],
+    "dropout": [f"{m}_mdrop" for m in FUSION_DISPLAY],
+    "removal": [f"{b}__{c}" for b in DROPOUT_BASES for c in REMOVAL_CONDITIONS],
 }
-GROUPS["all"] = [n for g in ("classic", "shortcut", "classic_text", "tabular_dl", "text", "fusion", "late", "streams")
-                 for n in GROUPS[g]]
+GROUPS["all"] = [n for g in ("classic", "shortcut", "classic_text", "tabular_dl", "text", "fusion", "late", "streams",
+                             "dropout", "removal") for n in GROUPS[g]]
 
 
 # Shared state ----------------------------------------------------------------------------------
 class Context:
-    """Cohorts and folds of one setting (R or a strict view), loaded once per process. `mimic` is the
-    setting's MIMIC cohort; results go to the setting's own folder."""
+    """Cohorts and folds of one setting (R or a strict view) and split (cross-validation or the
+    temporal split), loaded once per process. `mimic` is the setting's MIMIC cohort; results go to the
+    folder of the setting and split."""
 
     _instances: dict = {}
 
-    def __init__(self, processed_dir=None, results_dir: Path | None = None, text_root=None, setting: str = "R"):
+    def __init__(self, processed_dir=None, results_dir: Path | None = None, text_root=None, setting: str = "R",
+                 split: str = "cv"):
+        if split not in SPLITS:
+            raise ValueError(f"unknown split {split}")
         kw = {} if processed_dir is None else {"processed_dir": processed_dir}
-        self.setting = setting
+        self.setting, self.split = setting, split
         self.mimic: Cohort = load_cohort(SETTING_COHORTS[setting], **kw)
         self.eicu: Cohort = load_cohort("eicu_stroke", **kw)
-        self.folds: list[Fold] = load_folds(self.mimic, **kw)
-        self.results = Path(results_dir) if results_dir is not None else results_dir_for(setting)
+        self.folds: list[Fold] = load_folds(self.mimic, **kw) if split == "cv" else [load_temporal_split(self.mimic, **kw)]
+        self.results = Path(results_dir) if results_dir is not None else results_dir_for(setting, split)
         self.text_root = text_root
         self._stores: dict = {}
 
     @classmethod
-    def get(cls, setting: str = "R") -> "Context":
-        if setting not in cls._instances:
-            cls._instances[setting] = cls(setting=setting)
-        return cls._instances[setting]
+    def get(cls, setting: str = "R", split: str = "cv") -> "Context":
+        if (setting, split) not in cls._instances:
+            cls._instances[(setting, split)] = cls(setting=setting, split=split)
+        return cls._instances[(setting, split)]
+
+    @property
+    def with_eicu(self) -> bool:
+        """eICU is predicted by the models of setting R with cross-validation (the strict views and the
+        temporal split have no eICU counterpart)."""
+        return PREDICT_EICU and self.setting == "R" and self.split == "cv"
+
+    def no_text_store(self, encoder: str) -> TokenStore:
+        """The eICU store: every eICU row is the one 'both streams removed' sequence."""
+        s = self.store(encoder, "both", self.eicu)
+        if len(np.unique(s.row_seq)) != 1:
+            raise ValueError(f"{s.path}: expected one sequence (eICU has no text)")
+        return s
+
+    def text_source(self, encoder: str, condition: str, rows: np.ndarray) -> tuple[TokenStore, np.ndarray]:
+        """Store and store rows that hold the text input of MIMIC `rows` under a condition: 'full' or
+        a key of REMOVAL_CONDITIONS."""
+        if condition == "full":
+            return self.store(encoder, "both", self.mimic), np.asarray(rows)
+        variant = REMOVAL_CONDITIONS[condition]
+        if variant is None:
+            return self.no_text_store(encoder), np.zeros(len(rows), dtype=np.int64)
+        return self.store(encoder, variant, self.mimic), np.asarray(rows)
 
     def store(self, encoder: str, variant: str, cohort: Cohort) -> TokenStore:
         key = (encoder, variant, cohort.name)
@@ -147,7 +195,7 @@ def run_seed(fold: Fold, seed: int) -> int:
 def _pred_splits(ctx: Context, fold: Fold) -> list[tuple[str, np.ndarray]]:
     """(split, rows) to predict: validation and test rows, and the eICU cohort when enabled."""
     out = [("val", fold.val), ("test", fold.test)]
-    if PREDICT_EICU:
+    if ctx.with_eicu:
         out.append(("eicu", np.arange(len(ctx.eicu.df))))
     return out
 
@@ -164,8 +212,11 @@ def _records(ctx: Context, fold: Fold, preds: dict[str, np.ndarray]) -> pd.DataF
 
 
 def _save(ctx: Context, exp: Exp, fold: Fold, preds: dict, info: dict, log, seed: int = 0) -> dict:
+    """info["fixed_threshold"], when given, replaces the F1-optimal threshold of these validation rows
+    (removal family: the trained model keeps its own threshold)."""
     yv = ctx.mimic.y[fold.val]
-    thr = best_f1_threshold(yv, preds["val"])
+    fixed = info.pop("fixed_threshold", None)
+    thr = best_f1_threshold(yv, preds["val"]) if fixed is None else fixed
     df = _records(ctx, fold, preds)
     path = ctx.pred_path(exp.name, fold.k, seed)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -184,12 +235,27 @@ def _save(ctx: Context, exp: Exp, fold: Fold, preds: dict, info: dict, log, seed
     return summary
 
 
-def _tab_arrays(ctx: Context, fold: Fold):
+def _tab_arrays(ctx: Context, fold: Fold, eicu: bool | None = None):
+    """Preprocessing fitted on the fold's training rows, and the arrays of its parts (and of the eICU
+    cohort when eicu, by default ctx.with_eicu). The fit is deterministic: refitting it reproduces the
+    arrays a saved model was trained on."""
     prep = TabularPreprocessor(ctx.mimic.numeric, ctx.mimic.categorical).fit(ctx.mimic.df.iloc[fold.train])
     arrays = {s: prep.transform(ctx.mimic.df.iloc[getattr(fold, s)]) for s in ("train", "val", "test")}
-    if PREDICT_EICU:
+    if ctx.with_eicu if eicu is None else eicu:
         arrays["eicu"] = prep.transform(ctx.eicu.df)
     return prep, arrays
+
+
+def _classic_design(prep: TabularPreprocessor, xn: np.ndarray, xc: np.ndarray, mode: str):
+    """Input of a classical model: one-hot, ordinal codes, or a frame with categorical columns (CatBoost)."""
+    if mode == "onehot":
+        return prep.one_hot(xn, xc)
+    if mode == "ordinal":
+        return np.concatenate([xn, xc.astype(np.float32)], axis=1)
+    df = pd.DataFrame(xn, columns=prep.numeric)
+    for j, c in enumerate(prep.categorical):
+        df[c] = xc[:, j]
+    return df
 
 
 # Families --------------------------------------------------------------------------------------
@@ -198,19 +264,7 @@ def _run_classic(ctx, exp, fold, device, log, seed=0):
     kind = exp.model
     mode = classic.INPUT[kind]
     n_num, n_cat = len(prep.numeric), len(prep.categorical)
-
-    def design(split):
-        xn, xc = A[split]
-        if mode == "onehot":
-            return prep.one_hot(xn, xc)
-        if mode == "ordinal":
-            return np.concatenate([xn, xc.astype(np.float32)], axis=1)
-        df = pd.DataFrame(xn, columns=prep.numeric)
-        for j, c in enumerate(prep.categorical):
-            df[c] = xc[:, j]
-        return df
-
-    X = {s: design(s) for s in A}
+    X = {s: _classic_design(prep, *A[s], mode) for s in A}
     y = {"train": ctx.mimic.y[fold.train], "val": ctx.mimic.y[fold.val]}
     cat_idx = list(range(n_num, n_num + n_cat)) if mode == "catboost" else None
     t = time.time()
@@ -226,7 +280,7 @@ def _run_classic(ctx, exp, fold, device, log, seed=0):
 def _split_frames(ctx: Context, fold: Fold) -> dict[str, pd.DataFrame]:
     out = {"train": ctx.mimic.df.iloc[fold.train], "val": ctx.mimic.df.iloc[fold.val],
            "test": ctx.mimic.df.iloc[fold.test]}
-    if PREDICT_EICU:
+    if ctx.with_eicu:
         out["eicu"] = ctx.eicu.df
     return out
 
@@ -288,7 +342,7 @@ def _run_nn(ctx, exp, fold, device, log, seed=0):
     d_text = None
     if uses_text:
         stores = {"mimic": ctx.store(exp.encoder, exp.variant, ctx.mimic)}
-        if PREDICT_EICU:
+        if ctx.with_eicu:
             stores["eicu"] = ctx.store(exp.encoder, exp.variant, ctx.eicu)
         d_text = stores["mimic"].hidden
     torch.manual_seed(run_seed(fold, seed))
@@ -297,6 +351,12 @@ def _run_nn(ctx, exp, fold, device, log, seed=0):
     def ds(split):
         rows = getattr(fold, split) if split != "eicu" else np.arange(len(ctx.eicu.df))
         y = ctx.mimic.y[rows] if split != "eicu" else ctx.eicu.y
+        if split == "train" and exp.dropout:
+            if exp.variant != "both":
+                raise ValueError("modality dropout needs both streams")
+            conds = list(MODALITY_DROPOUT)
+            return MixedTextDataset(*A[split], y, [ctx.text_source(exp.encoder, c, rows) for c in conds],
+                                    [MODALITY_DROPOUT[c] for c in conds], run_seed(fold, seed))
         store = stores.get("eicu" if split == "eicu" else "mimic")
         return RowDataset(*A[split], y, store, rows if store is not None else None)
 
@@ -357,20 +417,50 @@ def _run_late(ctx, exp, fold, device, log, seed=0):
                    "weight_tabular": w, "val_auc_by_weight": scores}
 
 
+def _load_nn(ctx: Context, exp: Exp, fold: Fold, seed: int, prep: TabularPreprocessor, d_text: int | None, device):
+    ckpt = ctx.ckpt_path(exp.name, fold.k, seed, ".pt")
+    if not ckpt.exists():
+        raise FileNotFoundError(f"{exp.name} fold {fold.k} seed {seed}: no checkpoint {ckpt}")
+    model = build_nn(exp, prep, d_text)
+    model.load_state_dict(torch.load(ckpt, map_location="cpu"))
+    return model.to(device).eval()
+
+
+def _run_removal(ctx, exp, fold, device, log, seed=0):
+    """E6: the trained model `exp.base` (same fold and seed) predicts the validation and test rows with
+    text removed. Nothing is trained; the threshold stays the trained model's own (full-text validation)."""
+    base = EXPERIMENTS[exp.base]
+    summ = ctx.pred_path(base.name, fold.k, seed).with_suffix(".json")
+    if not summ.exists():
+        raise FileNotFoundError(f"{exp.name} needs {base.name} fold {fold.k} seed {seed} first")
+    prep, A = _tab_arrays(ctx, fold, eicu=False)
+    src = {s: ctx.text_source(base.encoder, exp.condition, getattr(fold, s)) for s in ("val", "test")}
+    model = _load_nn(ctx, base, fold, seed, prep, src["val"][0].hidden, device)
+    cfg = SETTINGS.train
+    preds = {s: predict(model, RowDataset(*A[s], ctx.mimic.y[getattr(fold, s)], *src[s]), device,
+                        cfg.eval_batch_size, cfg.num_workers) for s in ("val", "test")}
+    thr = json.loads(summ.read_text())["threshold"]
+    log(f"    {exp.name} fold {fold.k}: {base.name} with {REMOVAL_LABELS[exp.condition]}")
+    return preds, {"base": base.name, "condition": exp.condition, "fixed_threshold": thr,
+                   "threshold_source": f"{base.name} (full-text validation rows)"}
+
+
 RUNNERS = {"classic": _run_classic, "classic_text": _run_classic_text, "rule": _run_rule, "tabnet": _run_tabnet,
-           "tabular_nn": _run_nn, "text_nn": _run_nn, "fusion_nn": _run_nn, "late": _run_late}
+           "tabular_nn": _run_nn, "text_nn": _run_nn, "fusion_nn": _run_nn, "late": _run_late,
+           "removal": _run_removal}
 # Families whose result does not depend on a random seed worth repeating: only seed 0 is run.
 SINGLE_SEED_FAMILIES = ("classic", "classic_text", "rule")
 
 
 def run_experiment(name: str, folds: list[int] | None = None, device: str = "cuda", force: bool = False,
-                   ctx: Context | None = None, log=print, seed: int = 0, setting: str = "R") -> list[dict]:
+                   ctx: Context | None = None, log=print, seed: int = 0, setting: str = "R",
+                   split: str = "cv") -> list[dict]:
     exp = EXPERIMENTS[name]
     if seed and exp.family in SINGLE_SEED_FAMILIES:
         raise ValueError(f"{name}: the {exp.family} family is run with seed 0 only")
-    ctx = ctx or Context.get(setting)
-    if ctx.setting != setting:
-        raise ValueError(f"context is setting {ctx.setting}, asked for {setting}")
+    ctx = ctx or Context.get(setting, split)
+    if ctx.setting != setting or ctx.split != split:
+        raise ValueError(f"context is setting {ctx.setting} / {ctx.split}, asked for {setting} / {split}")
     out = []
     for fold in ctx.folds:
         if folds is not None and fold.k not in folds:
@@ -384,4 +474,72 @@ def run_experiment(name: str, folds: list[int] | None = None, device: str = "cud
         log(f"{name} fold {fold.k}{tag}")
         preds, info = RUNNERS[exp.family](ctx, exp, fold, device, log, seed)
         out.append(_save(ctx, exp, fold, preds, info, log, seed))
+    return out
+
+
+# eICU predictions from saved checkpoints ---------------------------------------------------------
+EICU_FAMILIES = ("classic", "tabular_nn", "text_nn", "fusion_nn")
+N_CHECK = 256  # test rows predicted again to check that the reloaded model is the saved one
+
+
+def add_eicu(name: str, folds: list[int] | None = None, device: str = "cuda", seed: int = 0,
+             ctx: Context | None = None, log=print, force: bool = False) -> list[dict]:
+    """eICU predictions of a model trained before PREDICT_EICU was on. For each fold the preprocessing
+    is refitted on the same training rows (deterministic), the saved model is reloaded, and it
+    predicts the eICU cohort; the rows are added to the fold's predictions and the metrics (at the
+    run's own threshold) to its summary. The reloaded model must reproduce its saved test predictions."""
+    exp = EXPERIMENTS[name]
+    if exp.family not in EICU_FAMILIES:
+        raise ValueError(f"{name}: no eICU predictions from checkpoints for the {exp.family} family")
+    if seed and exp.family in SINGLE_SEED_FAMILIES:
+        raise ValueError(f"{name}: the {exp.family} family is run with seed 0 only")
+    ctx = ctx or Context.get("R", "cv")
+    if not ctx.with_eicu:
+        raise ValueError("eICU is predicted in setting R with cross-validation only (and PREDICT_EICU on)")
+    out = []
+    for fold in ctx.folds:
+        if folds is not None and fold.k not in folds:
+            continue
+        path = ctx.pred_path(name, fold.k, seed)
+        js = path.with_suffix(".json")
+        if not (path.exists() and js.exists()):
+            raise FileNotFoundError(f"{name} fold {fold.k} seed {seed} has not run")
+        pred = pd.read_pickle(path)
+        summary = json.loads(js.read_text())
+        if (pred.split == "eicu").any() and not force:
+            log(f"  {name} fold {fold.k} seed {seed}: eICU done already")
+            out.append(summary)
+            continue
+        prep, A = _tab_arrays(ctx, fold, eicu=True)
+        check = fold.test[:N_CHECK]
+        xt = tuple(a[:N_CHECK] for a in A["test"])
+        if exp.family == "classic":
+            model = pd.read_pickle(ctx.ckpt_path(name, fold.k, seed, ".pkl"))["model"]
+            mode = classic.INPUT[exp.model]
+            p_eicu = model.predict_proba(_classic_design(prep, *A["eicu"], mode))[:, 1]
+            p_check = model.predict_proba(_classic_design(prep, *xt, mode))[:, 1]
+        else:
+            uses_text = exp.family in ("text_nn", "fusion_nn")
+            st_m = ctx.store(exp.encoder, exp.variant, ctx.mimic) if uses_text else None
+            st_e = ctx.store(exp.encoder, exp.variant, ctx.eicu) if uses_text else None
+            model = _load_nn(ctx, exp, fold, seed, prep, st_m.hidden if uses_text else None, device)
+            cfg = SETTINGS.train
+            n_e = len(ctx.eicu.df)
+            p_eicu = predict(model, RowDataset(*A["eicu"], ctx.eicu.y, st_e, np.arange(n_e) if uses_text else None),
+                             device, cfg.eval_batch_size, cfg.num_workers)
+            p_check = predict(model, RowDataset(*xt, ctx.mimic.y[check], st_m, check if uses_text else None),
+                              device, cfg.eval_batch_size, cfg.num_workers)
+        saved = pred[pred.split == "test"].set_index("row").prob.reindex(check).to_numpy()
+        gap = float(np.max(np.abs(saved - p_check)))
+        if not gap <= 1e-4:
+            raise ValueError(f"{name} fold {fold.k} seed {seed}: reloaded model differs from the saved "
+                             f"predictions (max gap {gap:.2e})")
+        recs = _records(ctx, fold, {"eicu": p_eicu})
+        pd.concat([pred[pred.split != "eicu"], recs], ignore_index=True).to_pickle(path)
+        summary["eicu"] = binary_metrics(ctx.eicu.y, p_eicu, summary["threshold"])
+        summary["eicu_from_checkpoint"] = {"check_rows": len(check), "max_gap": gap}
+        js.write_text(json.dumps(summary, indent=2, default=str))
+        log(f"  {name} fold {fold.k} seed {seed}: eICU AUC {summary['eicu']['auc']:.4f} "
+            f"(reload check: max gap {gap:.1e} on {len(check)} test rows)")
+        out.append(summary)
     return out

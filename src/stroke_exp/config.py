@@ -16,10 +16,18 @@ SETTING_COHORTS = {"R": "mimic_stroke", "S6": "mimic_strict6", "S12": "mimic_str
 HORIZON_SETTINGS = ("S6", "S12", "S24")
 
 
-def results_dir_for(setting: str) -> Path:
-    """R keeps the top-level results folder; a strict setting writes to results/settings/<setting>."""
+SPLITS = ("cv", "temporal")  # 5-fold cross-validation (splits.json) or the temporal split of E7
+
+
+def results_dir_for(setting: str, split: str = "cv") -> Path:
+    """Cross-validation: R keeps the top-level results folder; a strict setting writes to
+    results/settings/<setting>. Temporal split (E7): results/temporal/<setting>."""
     if setting not in SETTING_COHORTS:
         raise ValueError(f"unknown setting {setting}; known: {', '.join(SETTING_COHORTS)}")
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split}; known: {', '.join(SPLITS)}")
+    if split == "temporal":
+        return RESULTS_DIR / "temporal" / setting
     return RESULTS_DIR if setting == "R" else RESULTS_DIR / "settings" / setting
 HF_HOME = REPO_ROOT / "data" / "hf_cache"
 # Official Strokeformer code and pre-trained transformer blocks (Cao et al. 2025), used unchanged
@@ -113,6 +121,13 @@ LATE_WEIGHTS = tuple(round(0.05 * i, 2) for i in range(21))
 # Model selection on validation (mean over folds): AUC differences below this are ties, broken by
 # validation AUPRC. Used for the text encoder of the fusion models and for the main fusion method.
 SELECTION_TIE = 0.002
-# eICU external validation (Table 6) is on hold until the MIMIC-IV tables are reviewed; checkpoints
-# are kept so the eICU predictions can be added later without retraining.
-PREDICT_EICU = False
+# eICU external validation (Table 6, E6): every model trained in setting R with cross-validation also
+# predicts the eICU cohort. Models trained while this was off get their eICU predictions from their
+# saved checkpoints (`run.py eicu`), without retraining. Opened by the user on 2026-12-16.
+PREDICT_EICU = True
+# E6 modality dropout: for each training row and epoch, the text input is drawn from these conditions.
+# A stream the row does not have cannot be removed, so for such a row the draw changes nothing.
+MODALITY_DROPOUT = {"full": 0.55, "no_clinical": 0.15, "no_radiology": 0.15, "no_text": 0.15}
+# E6 evaluation: the trained model is tested with text removed (store variant that holds the input;
+# None = both streams are placeholders, the input of every eICU row).
+REMOVAL_CONDITIONS = {"no_radiology": "clinical", "no_clinical": "radiology", "no_text": None}

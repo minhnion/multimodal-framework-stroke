@@ -88,7 +88,7 @@ def test_classical_text_baselines(ctx, name):
     s = runner.run_experiment(name, folds=[0], device="cpu", ctx=ctx, log=_quiet)[0]
     pred = pd.read_pickle(ctx.pred_path(name, 0))
     f0 = ctx.folds[0]
-    assert set(pred.split) == {"val", "test"} and pred.prob.notna().all()
+    assert set(pred.split) == {"val", "test", "eicu"} and pred.prob.notna().all()
     assert (pred.split == "test").sum() == len(f0.test)
     if name == "flag_radiology":
         t = pred[pred.split == "test"].sort_values("row")

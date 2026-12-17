@@ -14,9 +14,11 @@ validation AUPRC. Test rows play no part in any choice.
 Comparisons on the pooled test predictions: the AUC difference of the seed averages with its
 paired patient-level bootstrap CI, and DeLong's test run once per seed pair (same seed; a model
 with one seed is paired with every seed of the other), reporting the largest p.
-eICU (Table 6) is reported only when PREDICT_EICU is on: each fold model predicts the whole cohort
-at its own threshold; the table gives the mean over the 5 models, and the AUC of their averaged
-probability.
+eICU (Table 6): each run's model predicts the whole cohort at its own MIMIC threshold; the table gives
+the mean over runs, and the AUC and AUPRC of the runs' averaged probability with patient-bootstrap CIs.
+E6 (Table 5b): the fusion models trained with and without modality dropout, tested with text removed.
+E7: the temporal split (one train/validation/test split, so "pooled" is that one test set), written by
+write_report(split="temporal") and summarised next to cross-validation by write_temporal.
 """
 
 from __future__ import annotations
@@ -27,12 +29,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .config import (CI_LEVEL, ENCODERS, HORIZON_SETTINGS, MAIN_ENCODER, N_BOOTSTRAP, PREDICT_EICU, RESULTS_DIR, SEED,
-                     SELECTION_TIE)
+from .config import (CI_LEVEL, ENCODERS, HORIZON_SETTINGS, MAIN_ENCODER, N_BOOTSTRAP, REMOVAL_CONDITIONS, RESULTS_DIR,
+                     SEED, SELECTION_TIE, results_dir_for)
 from sklearn.metrics import roc_auc_score
 
 from .metrics import Platt, binary_metrics, bootstrap_auc, delong_test
-from .runner import EXPERIMENTS, GROUPS
+from .runner import EXPERIMENTS, FUSION_DISPLAY, GROUPS, REMOVAL_LABELS
 
 METRICS = ["auc", "auprc", "f1", "recall", "precision", "accuracy", "specificity"]
 LABELS = {"auc": "AUC", "auprc": "AUPRC", "f1": "F1", "recall": "Recall", "precision": "Precision",
@@ -47,15 +49,20 @@ CLASSIC_MULTIMODAL = ["tfidf_tab_lr", "catboost_tfidf"]
 TABLE2 = TABULAR + SHORTCUTS + CLASSIC_TEXT + [TEXT_MAIN] + CLASSIC_MULTIMODAL + FUSION_CANDIDATES
 ENCODER_CANDIDATES = [f"text_{k}" for k in ENCODERS]
 TABLE3 = CLASSIC_TEXT + ENCODER_CANDIDATES
-TABLE6 = ["lr", "catboost", "strokeformer", TEXT_MAIN] + FUSION_CANDIDATES
+# Table 6 (E6): eICU has no text, so the text-only models are left out
+TABLE6 = ["catboost", "lightgbm", "strokeformer"] + [n for m in FUSION_DISPLAY for n in (m, f"{m}_mdrop")]
+# E7: models run on the temporal split
+TEMPORAL = ["catboost", "strokeformer", TEXT_MAIN, "tfidf_tab_lr", "catboost_tfidf"] + GROUPS["late"] + list(FUSION_DISPLAY)
+ROBUST_CONDITIONS = ("full",) + tuple(REMOVAL_CONDITIONS)
+CONDITION_LABELS = {"full": "Full text", **{c: l.capitalize() for c, l in REMOVAL_LABELS.items()}}
 # Table 5 (E5): each text model with both streams, clinical only and radiology only
 TABLE5 = [n for m in (TEXT_MAIN, "crossattn", "mmtrans") for n in (m, f"{m}_clinical", f"{m}_radiology")]
 N_FOLDS = 5
 
 
-def _read_seed(d: Path, seed: int) -> tuple[list[pd.DataFrame], list[dict]] | None:
+def _read_seed(d: Path, seed: int, n_folds: int = N_FOLDS) -> tuple[list[pd.DataFrame], list[dict]] | None:
     files = sorted(d.glob("fold*.pkl"))
-    if len(files) != N_FOLDS:
+    if len(files) != n_folds:
         return None
     frames, summ = [], []
     for f in files:
@@ -67,16 +74,16 @@ def _read_seed(d: Path, seed: int) -> tuple[list[pd.DataFrame], list[dict]] | No
     return frames, summ
 
 
-def load_predictions(results: Path = RESULTS_DIR) -> dict[str, dict]:
+def load_predictions(results: Path = RESULTS_DIR, n_folds: int = N_FOLDS) -> dict[str, dict]:
     """{experiment: {"pred": DataFrame of all runs (columns fold, seed), "summaries": [run json],
-    "seeds": [seeds]}} with every seed whose 5 folds have all finished."""
+    "seeds": [seeds]}} with every seed whose n_folds folds (1 for the temporal split) have all finished."""
     out = {}
     for name in EXPERIMENTS:
         base = Path(results) / "predictions" / name
         dirs = [(0, base)] + sorted((int(d.name[4:]), d) for d in base.glob("seed*") if d.name[4:].isdigit())
         frames, summ, seeds = [], [], []
         for seed, d in dirs:
-            got = _read_seed(d, seed)
+            got = _read_seed(d, seed, n_folds)
             if got is None:
                 continue
             frames += got[0]
@@ -201,10 +208,11 @@ def summarize(preds: dict, n_boot: int = N_BOOTSTRAP) -> dict:
                                "n_params": params[0] if params[0] is not None and len(set(params)) == 1 else None}
         summary["val"][n] = {"auc": float(vm.auc.mean()), "auc_sd": float(vm.auc.std(ddof=1)),
                              "auprc": float(vm.auprc.mean())}
-        if PREDICT_EICU and has_eicu(preds[n]):
+        if has_eicu(preds[n]):
             em = fold_metrics(preds[n], "eicu")
             ens = eicu_ensemble(preds[n])
             summary["eicu"][n] = {"mean": em[METRICS].mean().to_dict(), "std": em[METRICS].std(ddof=1).to_dict(),
+                                  "runs": len(em),
                                   "ensemble_auc": float(binary_metrics(ens.y.to_numpy(), ens.prob.to_numpy(), 0.5)["auc"])}
     summary["_pooled"] = pooled
     summary["_boot"] = samples
@@ -365,23 +373,100 @@ def late_weights_table(preds: dict) -> str:
     return "\n".join(lines)
 
 
-def eicu_table(summary: dict, names: list[str], ref: str) -> str:
-    head = ["Model", "AUC (mean ± sd of 5 fold models)", "AUC of averaged probability", "AUPRC", "F1", "Recall",
-            "Precision", "Specificity", f"DeLong p vs {EXPERIMENTS[ref].display}"]
+def eicu_bootstrap(preds: dict, names: list[str], n_boot: int = N_BOOTSTRAP) -> dict:
+    """Averaged-probability eICU predictions of each model with patient-bootstrap CIs of AUC and AUPRC,
+    on resamples shared by all models (paired differences)."""
+    ens = {n: eicu_ensemble(preds[n]) for n in names if n in preds and has_eicu(preds[n])}
+    if not ens:
+        return {}
+    first = next(iter(ens.values()))
+    for n, e in ens.items():
+        if not np.array_equal(e.row.to_numpy(), first.row.to_numpy()):
+            raise ValueError(f"{n}: eICU rows differ")
+    boot = bootstrap_auc(first.y.to_numpy(), {n: e.prob.to_numpy() for n, e in ens.items()},
+                         first.subject_id.to_numpy(), n_boot=n_boot, seed=SEED, level=CI_LEVEL, with_ap=True)
+    return {"ens": ens, "boot": boot}
+
+
+def eicu_table(summary: dict, names: list[str], ref: str, eb: dict) -> str:
+    """eb: eicu_bootstrap of the same models."""
+    ref_label = EXPERIMENTS[ref].display
+    head = ["Model", "Runs", "AUC (mean ± sd over runs)", "AUC of averaged probability (95% CI)",
+            "AUPRC of averaged probability (95% CI)", "F1", "Recall", "Precision", "Specificity",
+            f"ΔAUC ({ref_label} − row), 95% CI", f"DeLong p vs {ref_label}"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    lo_q, hi_q = (1 - CI_LEVEL) / 2, 1 - (1 - CI_LEVEL) / 2
+    boot = eb.get("boot", {})
     for n in names:
         s = summary["eicu"].get(n)
-        if s is None:
+        if s is None or n not in boot:
             continue
-        t = None
-        if ref in summary["eicu"] and n != ref:
-            a, b = summary["_eicu_ens"][ref], summary["_eicu_ens"][n]
+        auc, a_lo, a_hi = boot[n]
+        ap, p_lo, p_hi = boot["_ap"][n]
+        diff, p = "-", "-"
+        if ref in boot and n != ref:
+            a, b = eb["ens"][ref], eb["ens"][n]
+            d = boot["_samples"][ref] - boot["_samples"][n]
+            diff = f"{boot[ref][0] - auc:+.4f} ({np.nanquantile(d, lo_q):+.4f} to {np.nanquantile(d, hi_q):+.4f})"
             if np.std(a.prob) > 0 and np.std(b.prob) > 0:
-                t = delong_test(a.y.to_numpy(), a.prob.to_numpy(), b.prob.to_numpy())
-        cells = [EXPERIMENTS[n].display, _fmt(s["mean"]["auc"], s["std"]["auc"]), f"{s['ensemble_auc']:.4f}",
-                 *[_fmt(s["mean"][m], s["std"][m]) for m in ("auprc", "f1", "recall", "precision", "specificity")],
-                 "-" if t is None else _p(t["p"])]
+                p = _p(delong_test(a.y.to_numpy(), a.prob.to_numpy(), b.prob.to_numpy())["p"])
+        label = f"**{EXPERIMENTS[n].display}**" if n == ref else EXPERIMENTS[n].display
+        cells = [label, str(s["runs"]), _fmt(s["mean"]["auc"], s["std"]["auc"]), f"{auc:.4f} ({a_lo:.4f}-{a_hi:.4f})",
+                 f"{ap:.4f} ({p_lo:.4f}-{p_hi:.4f})",
+                 *[_fmt(s["mean"][m], s["std"][m]) for m in ("f1", "recall", "precision", "specificity")], diff, p]
         lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def removal_name(base: str, condition: str) -> str:
+    """Experiment of a trained model tested under a condition ('full' is the model itself)."""
+    return base if condition == "full" else f"{base}__{condition}"
+
+
+def robustness_table(summary: dict) -> str:
+    """E6: pooled test AUC (95% CI) / pooled AUPRC of each fusion model, trained with and without
+    modality dropout, under each test-time text condition; tabular-only models for reference."""
+    head = ["Model", "Training"] + [CONDITION_LABELS[c] for c in ROBUST_CONDITIONS]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+
+    def cell(n):
+        m = summary["mimic"].get(n)
+        if m is None:
+            return "-"
+        auc, lo, hi = m["pooled_auc"]
+        return f"{auc:.4f} ({lo:.4f}-{hi:.4f}) / {m['pooled_auprc'][0]:.4f}"
+
+    for m, display in FUSION_DISPLAY.items():
+        for base, training in ((m, "standard"), (f"{m}_mdrop", "modality dropout")):
+            lines.append(f"| {display} | {training} | " + " | ".join(cell(removal_name(base, c)) for c in ROBUST_CONDITIONS)
+                         + " |")
+    for n in ("catboost", "strokeformer"):
+        if n in summary["mimic"]:
+            lines.append(f"| {EXPERIMENTS[n].display} | tabular only | " + " | ".join([cell(n)] * len(ROBUST_CONDITIONS))
+                         + " |")
+    return "\n".join(lines)
+
+
+def robustness_comparisons(summary: dict) -> str:
+    """E6: dropout against standard training under each condition, and the dropout model with no text
+    against the tabular-only models."""
+    lines = ["| Comparison | Test-time text | AUC A | AUC B | ΔAUC (A − B), 95% CI | DeLong p | ΔAUPRC (A − B), 95% CI |",
+             "|---|---|---|---|---|---|---|"]
+
+    def row(label, cond, a, b):
+        t = compare(summary, a, [b]).get(b)
+        if t is None:
+            return
+        lines.append(f"| {label} | {CONDITION_LABELS[cond]} | {t['auc1']:.4f} | {t['auc2']:.4f} | "
+                     f"{t['diff']:+.4f} ({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} | "
+                     f"{t['diff_auprc']:+.4f} ({t['ci_auprc'][0]:+.4f} to {t['ci_auprc'][1]:+.4f}) |")
+
+    for m, display in FUSION_DISPLAY.items():
+        for c in ROBUST_CONDITIONS:
+            row(f"{display}: dropout − standard", c, removal_name(f"{m}_mdrop", c), removal_name(m, c))
+        for tab in ("catboost", "strokeformer"):
+            row(f"{display}, dropout, no text − {EXPERIMENTS[tab].display}", "no_text", removal_name(f"{m}_mdrop", "no_text"),
+                tab)
     return "\n".join(lines)
 
 
@@ -406,6 +491,9 @@ def cohort_table(results: Path = RESULTS_DIR) -> str:
 
 SETTING_NOTES = {
     "S6": "Strict setting at T0 + 6 h", "S12": "Strict setting at T0 + 12 h", "S24": "Strict setting at T0 + 24 h"}
+TEMPORAL_DESCRIPTION = (
+    "Temporal split (E7): training and validation rows from the anchor-year groups 2008-2016, test rows from "
+    "2017-2019; no patient on both sides. One split, so the pooled AUC is that of the one test set (seeds averaged).")
 STRICT_DESCRIPTION = (
     "Only what is known at T0 + h: comorbidities from admissions discharged before this one, measurements and "
     "neuro-imaging reports done and stored by T0 + h, no clinical text (it comes from the discharge summary). "
@@ -413,11 +501,11 @@ STRICT_DESCRIPTION = (
 
 
 def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=print, with_cohort: bool = True,
-                 setting: str = "R", main_method: str | None = None) -> str:
-    """Tables of one setting. main_method: the reference model when it is fixed elsewhere (the strict
-    settings compare against the main method chosen in R); the validation choice of this setting is
-    still shown."""
-    preds = load_predictions(results)
+                 setting: str = "R", main_method: str | None = None, split: str = "cv") -> str:
+    """Tables of one setting and split. main_method: the reference model when it is fixed elsewhere
+    (the strict settings and the temporal split compare against the main method chosen in R with
+    cross-validation); the validation choice of this setting is still shown."""
+    preds = load_predictions(results, N_FOLDS if split == "cv" else 1)
     log(f"report: {len(preds)} finished experiments: {', '.join(preds)}")
     summary = summarize(preds, n_boot)
     tables = Path(results) / "tables"
@@ -429,6 +517,9 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     short = ["auc", "auprc", "f1", "recall", "precision"]
     title = "# Results (MIMIC-IV)\n" if setting == "R" else \
         f"# Results (MIMIC-IV, {SETTING_NOTES[setting].lower()})\n\n{STRICT_DESCRIPTION}\n"
+    if split == "temporal":
+        title = title.replace("MIMIC-IV", "MIMIC-IV, temporal validation", 1) + f"\n{TEMPORAL_DESCRIPTION}\n"
+    main_cv = setting == "R" and split == "cv"
     parts = [title,
              "A run is one (seed, test fold) pair. Test metrics: mean ± sd over all runs at the F1-optimal "
              "threshold of each run's validation rows. Pooled AUC: AUC of each seed's out-of-fold test predictions, "
@@ -456,7 +547,7 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     else:
         parts += [selection_table(sel_table), "",
                   f"Main method: **{EXPERIMENTS[chosen].display}**."
-                  + (f" {'Not finished' if setting == 'R' else 'Not run in this setting'}, so not compared: "
+                  + (f" {'Not finished' if main_cv else 'Not run in this setting'}, so not compared: "
                      f"{', '.join(EXPERIMENTS[n].display for n in missing)}." if missing else "")
                   + (f" Reference of this setting: **{EXPERIMENTS[ref].display}**, the main method chosen in setting R."
                      if ref != chosen else ""),
@@ -465,22 +556,37 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
               main_table(summary, TABLE2, METRICS, ref=ref), ""]
     if ref is not None:
         parts += ["### Key comparisons (pooled test)\n", key_comparisons(summary, preds, ref), ""]
-    if setting == "R" and any(n in preds for n in GROUPS["streams"]):
+    if main_cv and any(n in preds for n in GROUPS["streams"]):
         parts += ["## Table 5. Text streams (E5)\n",
                   "One stream at a time: the other stream is replaced by its placeholder, as for a row without it. "
                   "Same encoder, rows, folds and seeds as the models with both streams.\n",
                   main_table(summary, [n for n in TABLE5 if n in preds], METRICS, ref=ref), "",
                   stream_comparisons(summary), ""]
-    if PREDICT_EICU and chosen is not None:
-        summary["_eicu_ens"] = {n: eicu_ensemble(preds[n]) for n in summary["eicu"]}
+    if main_cv and any(n in preds for n in GROUPS["dropout"] + GROUPS["removal"]):
+        parts += ["## Table 5b. Missing text at test time (E6)\n",
+                  "Each trained model predicts the same test rows with a text stream, or both, replaced by its "
+                  "placeholder ('both removed' is the input of every eICU row), at its own full-text threshold. "
+                  "Modality dropout: during training each row's text is full (p = 0.55), without clinical text, "
+                  "without radiology text or without both (0.15 each), drawn anew every epoch. Cells: pooled AUC "
+                  "(95% CI) / pooled AUPRC.\n",
+                  robustness_table(summary), "", robustness_comparisons(summary), ""]
+    eb = eicu_bootstrap(preds, TABLE6, n_boot) if main_cv and ref is not None else {}
+    if eb:
         parts += ["## Table 6. External validation on eICU (no free text: both streams are placeholders)\n",
-                  "Thresholds are the MIMIC-IV validation F1 optima, applied unchanged.\n",
-                  eicu_table(summary, TABLE6, chosen), ""]
+                  "Each run's model predicts the whole eICU cohort at its MIMIC-IV validation F1 threshold, unchanged. "
+                  "Averaged probability: the mean over all runs of a model; CIs and the paired ΔAUC from "
+                  f"{n_boot} patient-level bootstrap resamples; DeLong on the averaged probabilities.\n",
+                  eicu_table(summary, TABLE6, ref, eb), ""]
     parts += ["## All finished models\n", main_table(summary, [n for n in EXPERIMENTS if n in preds], METRICS), ""]
     text = "\n".join(parts)
     (tables / "results.md").write_text(text)
+    if eb:
+        for n, v in eb["boot"].items():
+            if not n.startswith("_"):
+                summary["eicu"][n]["ensemble_auc_ci"] = v
+                summary["eicu"][n]["ensemble_auprc_ci"] = eb["boot"]["_ap"][n]
     serial = {"mimic": summary["mimic"], "val": summary["val"], "eicu": summary["eicu"],
-              "setting": setting,
+              "setting": setting, "split": split,
               "selection": {"encoder": enc_chosen, "main_method": chosen, "reference": ref,
                             "candidates": sel_table.to_dict("records")},
               "comparisons_vs_main": compare(summary, ref, TABLE2) if ref else {}}
@@ -572,4 +678,52 @@ def write_horizons(results: Path = RESULTS_DIR, log=print) -> str:
     horizon_figure(summaries, [n for n in curve if any(n in summaries[st]["mimic"] for st in strict)],
                    Path(results) / "figures" / "horizon.png")
     log(f"horizons written for settings {', '.join(summaries)}")
+    return text
+
+
+# Temporal validation (E7) ---------------------------------------------------------------------------
+TEMPORAL_SETTINGS = ("R", "S24")
+
+
+def write_temporal(log=print) -> str:
+    """Cross-validation and the temporal split side by side for settings R and S24, from the
+    summary.json of each (run `report` for each first). Writes results/tables/temporal.md."""
+    cv, tm = {}, {}
+    for st in TEMPORAL_SETTINGS:
+        for store, split in ((cv, "cv"), (tm, "temporal")):
+            path = results_dir_for(st, split) / "tables" / "summary.json"
+            if path.exists():
+                store[st] = json.loads(path.read_text())
+    if not tm:
+        raise FileNotFoundError("run the temporal reports first")
+    settings = [st for st in TEMPORAL_SETTINGS if st in tm]
+    head = ["Model"] + [h for st in settings for h in (f"{st} CV AUC", f"{st} temporal AUC (95% CI)",
+                                                         f"{st} temporal AUPRC")]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for n in TEMPORAL:
+        cells = []
+        for st in settings:
+            c = cv.get(st, {}).get("mimic", {}).get(n)
+            t = tm[st]["mimic"].get(n)
+            cells.append("-" if c is None else f"{c['pooled_auc'][0]:.4f}")
+            cells += ["-", "-"] if t is None else [f"{t['pooled_auc'][0]:.4f} ({t['pooled_auc'][1]:.4f}-{t['pooled_auc'][2]:.4f})",
+                                                   f"{t['pooled_auprc'][0]:.4f}"]
+        lines.append(f"| {EXPERIMENTS[n].display} | " + " | ".join(cells) + " |")
+    comp = ["| Setting | Reference | Row | ΔAUC (reference − row), 95% CI | DeLong p | ΔAUPRC, 95% CI |",
+            "|---|---|---|---|---|---|"]
+    for st in settings:
+        ref = tm[st]["selection"].get("reference")
+        for n, t in tm[st].get("comparisons_vs_main", {}).items():
+            if n not in TEMPORAL or "ci_auprc" not in t:
+                continue
+            comp.append(f"| {st} | {EXPERIMENTS[ref].display} | {EXPERIMENTS[n].display} | {t['diff']:+.4f} "
+                        f"({t['ci'][0]:+.4f} to {t['ci'][1]:+.4f}) | {_p(t['p'])} | {t['diff_auprc']:+.4f} "
+                        f"({t['ci_auprc'][0]:+.4f} to {t['ci_auprc'][1]:+.4f}) |")
+    text = "\n".join(["# Temporal validation (E7)\n", TEMPORAL_DESCRIPTION, "",
+                      "CV AUC: pooled AUC of the 5-fold cross-validation of the same setting. Temporal: pooled AUC with "
+                      "95% patient-bootstrap CI and pooled AUPRC on the 2017-2019 test rows.\n",
+                      "\n".join(lines), "", "## Against the main method (temporal test rows)\n", "\n".join(comp), ""])
+    (RESULTS_DIR / "tables").mkdir(parents=True, exist_ok=True)
+    (RESULTS_DIR / "tables" / "temporal.md").write_text(text)
+    log(f"temporal summary written for settings {', '.join(settings)}")
     return text

@@ -70,6 +70,8 @@ def test_a_strict_setting_uses_its_own_cohort_store_and_folder(tree):
     assert s.store(MAIN_ENCODER, "both", s.mimic).path.parts[-1] == "mimic_strict24"
     a = pd.read_pickle(r.pred_path(TEXT, 0)).sort_values(["split", "row"])
     b = pd.read_pickle(s.pred_path(TEXT, 0)).sort_values(["split", "row"])
+    assert (a.split == "eicu").any() and not (b.split == "eicu").any()  # eICU only in setting R
+    a = a[a.split != "eicu"]
     root = tree[0] / "results"
     assert s.pred_path(TEXT, 0).relative_to(root).parts[:2] == ("settings", "S24")
     assert r.pred_path(TEXT, 0).relative_to(root).parts[0] == "predictions"

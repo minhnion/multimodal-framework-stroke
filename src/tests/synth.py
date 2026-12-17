@@ -78,11 +78,26 @@ def make_processed(root: Path, n_mimic: int = 400, n_eicu: int = 120, seed: int 
         d = Path(root) / name
         d.mkdir(parents=True, exist_ok=True)
         df = _cohort(n, rng, text, id0)
-        df.to_pickle(d / "cohort.pkl")
         (d / "feature_spec.json").write_text(json.dumps(spec))
         if name == "mimic_stroke":
             (d / "splits.json").write_text(json.dumps(_splits(df, rng)))
+            (d / "splits_temporal.json").write_text(json.dumps(_temporal(df, rng)))
+        df.to_pickle(d / "cohort.pkl")
     return Path(root)
+
+
+def _temporal(df: pd.DataFrame, rng) -> dict:
+    """Anchor-year group per patient (as in MIMIC) and the temporal split of E7: the last group is
+    the test part, a patient-grouped eighth of the rest is the validation part. Adds the column."""
+    patients = np.array(sorted(df.subject_id.unique()))
+    late = set(rng.choice(patients, len(patients) // 4, replace=False).tolist())
+    df["anchor_year_group"] = np.where(df.subject_id.isin(late), "2017 - 2019", "2008 - 2010")
+    early = [p for p in patients if p not in late]
+    val_p = set(early[: max(1, len(early) // 8)])
+    test = df.subject_id.isin(late)
+    val = ~test & df.subject_id.isin(val_p)
+    part = {"train": df.hadm_id[~test & ~val].tolist(), "val": df.hadm_id[val].tolist(), "test": df.hadm_id[test].tolist()}
+    return {"kind": "temporal", "test_periods": ["2017 - 2019"], "folds": {"0": part}}
 
 
 def tiny_encoder():
