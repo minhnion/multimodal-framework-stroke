@@ -49,6 +49,8 @@ def _cohort(n: int, rng, with_text: bool, id0: int) -> pd.DataFrame:
         df["has_radiology"] = has_rad.astype(int)
     else:
         df["clinical_text"], df["rad_text"], df["has_clinical"], df["has_radiology"] = "", "", 0, 0
+        # eICU hospitals (own generator, so the draws above stay as they were)
+        df["hospitalid"] = np.random.default_rng(id0).integers(0, 3, n)
     df["text"] = [f"clinical: {c if hc else 'no clinical history'} [SEP] radiology: {r if hr else 'no radiology report'}"
                   for c, r, hc, hr in zip(df.clinical_text, df.rad_text, df.has_clinical, df.has_radiology)]
     return df

@@ -699,6 +699,8 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
             if not n.startswith("_"):
                 summary["eicu"][n]["ensemble_auc_ci"] = v
                 summary["eicu"][n]["ensemble_auprc_ci"] = eb["boot"]["_ap"][n]
+    if main_cv and any(n in preds for n in GROUPS["dropout"]):
+        robustness_figure(summary, Path(results) / "figures" / "robustness.png")
     serial = {"mimic": summary["mimic"], "val": summary["val"], "eicu": summary["eicu"],
               "setting": setting, "split": split,
               "selection": {"encoder": enc_chosen, "main_method": chosen, "reference": ref,
@@ -708,6 +710,51 @@ def write_report(results: Path = RESULTS_DIR, n_boot: int = N_BOOTSTRAP, log=pri
     (tables / "summary.json").write_text(json.dumps(serial, indent=2))
     log(f"report written to {tables / 'results.md'}")
     return text
+
+
+# Robustness figure (E6, step 7) ----------------------------------------------------------------------
+ROBUST_FIGURE = ["mmtrans", "mmtrans_mdrop", "crossattn_mdrop", "catboost_tfidf", "catboost_tfidf_mdrop"]
+
+
+def robustness_figure(summary: dict, path: Path) -> None:
+    """Pooled AUC (95% CI) under each test-time text condition on MIMIC-IV, and the eICU AUC of the averaged
+    probability (95% CI), for the fusion and classical references trained with and without modality
+    dropout; CatBoost (tabular only) as a dashed reference line."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    names = [n for n in ROBUST_FIGURE if n in summary["mimic"]]
+    labels = [CONDITION_LABELS[c] for c in ROBUST_CONDITIONS] + ["eICU (no text)"]
+    x = np.arange(len(labels))
+    fig, ax = plt.subplots(figsize=(8.5, 4.2))
+    off = np.linspace(-0.25, 0.25, max(len(names), 1))
+    for j, n in enumerate(names):
+        pts = [summary["mimic"].get(removal_name(n, c), {}).get("pooled_auc") for c in ROBUST_CONDITIONS]
+        pts.append(summary["eicu"].get(n, {}).get("ensemble_auc_ci"))
+        xs = [x[i] + off[j] for i, v in enumerate(pts) if v is not None]
+        v = np.array([p for p in pts if p is not None], dtype=float)
+        if not len(v):
+            continue
+        e = EXPERIMENTS[n]
+        label = (EXPERIMENTS[e.model].display if e.family == "classic_text" else FUSION_DISPLAY.get(e.model, e.display)) + \
+            (", modality dropout" if e.dropout else ", standard")
+        ax.errorbar(xs, v[:, 0], yerr=[v[:, 0] - v[:, 1], v[:, 2] - v[:, 0]], fmt="o" if e.dropout else "s",
+                    mfc=None if e.dropout else "none", ms=5, capsize=3, label=label)
+    if "catboost" in summary["mimic"]:
+        ax.axhline(summary["mimic"]["catboost"]["pooled_auc"][0], color="k", ls="--", lw=0.8,
+                   label="CatBoost, tabular only (MIMIC-IV)")
+        ci = summary["eicu"].get("catboost", {}).get("ensemble_auc_ci")
+        if ci is not None:
+            ax.plot([x[-1]], [ci[0]], marker="_", ms=18, color="k", label="CatBoost, tabular only (eICU)")
+    ax.set_xticks(x, labels, fontsize=8)
+    ax.set_ylabel("AUC (95% CI)")
+    ax.grid(alpha=0.3, axis="y")
+    ax.legend(fontsize=7, loc="lower left")
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
 
 
 # Horizons (E2) --------------------------------------------------------------------------------------

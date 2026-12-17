@@ -13,6 +13,8 @@
   python src/run.py temporal                   # cross-validation and temporal split side by side
   python src/run.py eicu --exp catboost,mmtrans [--seed 1]   # eICU from saved checkpoints (E6)
   python src/run.py analyze [--what shap,attention,subgroups]
+  python src/run.py explain [--what modality,tabular,text,cases]   # step 7: E10-E13 (specs/03)
+  python src/run.py supplement [--what predictors,flow,sets,sites,hyper]   # supplement material (specs/03), CPU
 """
 
 from __future__ import annotations
@@ -130,6 +132,22 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def cmd_explain(args) -> int:
+    from stroke_exp import explain
+
+    for what in args.what.split(","):
+        getattr(explain, f"run_{what}")(device=args.device, log=log)
+    return 0
+
+
+def cmd_supplement(args) -> int:
+    from stroke_exp import supplement
+
+    for what in args.what.split(","):
+        getattr(supplement, f"run_{what}")(log=log)
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -170,10 +188,16 @@ def main(argv=None) -> int:
     a = sub.add_parser("analyze")
     a.add_argument("--what", default="subgroups,shap,attention")
     a.add_argument("--device", default="cuda")
+    x = sub.add_parser("explain", help="step 7 explanations E10-E13 (specs/03)")
+    x.add_argument("--what", default="modality,tabular,text,cases")
+    x.add_argument("--device", default="cuda")
+    s = sub.add_parser("supplement", help="supplement material: predictors, flow, analysis sets, eICU hospitals, "
+                                           "hyperparameters (specs/03)")
+    s.add_argument("--what", default="predictors,flow,sets,sites,hyper")
     args = p.parse_args(argv)
     return {"encode": cmd_encode, "stage": cmd_stage, "train": cmd_train, "report": cmd_report,
             "evaluate": cmd_evaluate, "horizons": cmd_horizons, "temporal": cmd_temporal, "eicu": cmd_eicu,
-            "analyze": cmd_analyze}[args.cmd](args)
+            "analyze": cmd_analyze, "explain": cmd_explain, "supplement": cmd_supplement}[args.cmd](args)
 
 
 if __name__ == "__main__":

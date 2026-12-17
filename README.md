@@ -162,6 +162,8 @@ Outputs, per experiment and fold:
 python src/run.py report                                    # results/tables/results.md and summary.json
 python src/run.py evaluate                                  # calibration, operating points, decision curves, subgroups
 python src/run.py analyze --what subgroups,shap,attention   # results/tables/*.md, results/figures/*.png
+python src/run.py explain --what modality,tabular,text,cases   # step 7 (E10-E13, specs/03); per-row files in results/analysis/
+python src/run.py supplement   # supplement material (CPU): predictors, flow diagram, analysis sets, eICU hospitals, hyperparameters
 ```
 
 The report gives the following:

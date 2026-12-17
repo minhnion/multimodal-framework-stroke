@@ -315,6 +315,7 @@ def test_report_e6_tables(tree, tmp_path):
     js = json.loads((tmp_path / "tables" / "summary.json").read_text())
     auc, lo, hi = js["eicu"]["catboost"]["ensemble_auc_ci"]
     assert lo <= auc <= hi
+    assert (tmp_path / "figures" / "robustness.png").exists()  # AUC by test-time text, standard vs dropout
 
 
 # Temporal split (E7) -----------------------------------------------------------------------------

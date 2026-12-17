@@ -31,8 +31,8 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 from . import classic, textbase
-from .config import (ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, MODALITY_DROPOUT, PREDICT_EICU, REMOVAL_CONDITIONS, SEED,
-                     SETTING_COHORTS, SETTINGS, SPLITS, results_dir_for)
+from .config import (ENCODERS, LATE_WEIGHTS, MAIN_ENCODER, MODALITY_DROPOUT, PREDICT_EICU, PROCESSED_DIR,
+                     REMOVAL_CONDITIONS, SEED, SETTING_COHORTS, SETTINGS, SPLITS, results_dir_for)
 from .data import Cohort, Fold, TabularPreprocessor, class_weights, load_cohort, load_folds, load_temporal_split
 from .metrics import best_f1_threshold, binary_metrics
 from .models import FUSION_MODELS, TabTransformer, TabularModel, TextOnlyModel
@@ -142,6 +142,7 @@ class Context:
             raise ValueError(f"unknown split {split}")
         kw = {} if processed_dir is None else {"processed_dir": processed_dir}
         self.setting, self.split = setting, split
+        self.processed_dir = Path(processed_dir) if processed_dir is not None else PROCESSED_DIR
         self.mimic: Cohort = load_cohort(SETTING_COHORTS[setting], **kw)
         self.eicu: Cohort = load_cohort("eicu_stroke", **kw)
         self.folds: list[Fold] = load_folds(self.mimic, **kw) if split == "cv" else [load_temporal_split(self.mimic, **kw)]

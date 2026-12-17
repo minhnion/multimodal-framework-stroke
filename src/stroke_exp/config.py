@@ -128,6 +128,18 @@ LATE_WEIGHTS = tuple(round(0.05 * i, 2) for i in range(21))
 # Model selection on validation (mean over folds): AUC differences below this are ties, broken by
 # validation AUPRC. Used for the text encoder of the fusion models and for the main fusion method.
 SELECTION_TIE = 0.002
+# Step 7 explanations (E10-E13; specs/03, "Step 7 protocol")
+EXPLAIN_FOLD = 0  # E11-E13 explain the fold-0 models (seed 0) on fold-0 test rows
+SHAP_ROWS, SHAP_BACKGROUND, SHAP_SAMPLES = 1000, 200, 200  # E11: rows explained, background rows, samples per row
+IG_STEPS = 32  # E12: midpoint-rule steps of Integrated Gradients
+DELETION_K = (1, 5, 10, 20)  # E12: tokens deleted per row
+DELETION_RANDOM_DRAWS = 3  # E12: random deletions per row, averaged
+WORD_MIN_ROWS = 50  # E12: a word is listed only when at least this many rows of the class contain it
+CASE_CONFIDENT_FP = 0.5  # E13: a false positive is confident at this recalibrated probability or above
+# Supplement (specs/03, "Supplement material"): eICU hospitals in the per-hospital analysis need this many
+# strokes and this many non-strokes; |SMD| above SMD_SHIFT marks a shift between MIMIC-IV and eICU
+SITE_MIN_CLASS = 20
+SMD_SHIFT = 0.1
 # eICU external validation (Table 6, E6): every model trained in setting R with cross-validation also
 # predicts the eICU cohort. Models trained while this was off get their eICU predictions from their
 # saved checkpoints (`run.py eicu`), without retraining. Opened by the user on 2026-12-16.

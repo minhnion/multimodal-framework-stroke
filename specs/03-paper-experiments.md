@@ -620,6 +620,206 @@ If E3 changes the main method, the ablations apply to the new one.
   - Each case shows modality attribution, top tabular SHAP and top text tokens.
   - Patient text is shown only as short de-identified excerpts.
 
+**Step 7 protocol** (user-approved, 2026-12-17; written before running). Code: `src/stroke_exp/explain.py`; command `python src/run.py explain --what modality,tabular,text,cases`.
+
+- **E10 changed to two players, {clinical, radiology}, with the tabular input always present.**
+  - **Reason:** modality dropout removed text streams, never the tabular input. Masking the tabular input would have no in-distribution reference. Every text coalition, on the other hand, is a training condition.
+  - **Values:**
+    - v(S) is the model's logit with the streams in S present.
+    - The four coalitions are the E6 predictions already saved: full text; `__no_radiology` (clinical only); `__no_clinical` (radiology only); `__no_text` (∅).
+    - φ_clinical = ½[(v(C) − v(∅)) + (v(C,R) − v(R))], and φ_radiology likewise. They sum to v(full) − v(∅).
+    - v(∅), the logit with no text, is reported next to them as the tabular-only prediction.
+  - **Models:** dropout MM-Trans, dropout cross-attention and dropout CatBoost + TF-IDF SVD.
+    - All test rows of the 5 folds.
+    - Neural models: values per run, then averaged over the 3 seeds per row.
+  - **Report:**
+    - mean φ by class and by text availability;
+    - the share of |φ| per stream;
+    - the same for stroke rows by subtype.
+  - **Check:** a row without a radiology report has the same input with and without the radiology stream, so its φ_radiology must be 0. The same holds for φ_clinical on rows without clinical text.
+- **E11 as planned:**
+  - Model: MM-Trans, standard training, seed 0, fold 0. Categorical inputs are one-hot, and their SHAP values are summed per feature.
+  - Units: logit.
+  - The wrapper must reproduce the model's logit (relative gap ≤ 1e-3).
+  - TreeSHAP on the same rows for:
+    - CatBoost (tabular only);
+    - CatBoost + TF-IDF SVD. Its SVD columns are summed into one "text" value.
+  - Agreement: the Spearman correlation of mean |SHAP| over the 31 features, and the overlap of the top 10.
+- **E12, Integrated Gradients:**
+  - Model: MM-Trans, seed 0, fold 0, all fold-0 test rows.
+  - Input: the frozen token states, with the tabular input held fixed.
+  - Baseline: the store's mean token state at every position.
+  - 32 midpoint steps. The completeness gap |Σ IG − (z(x) − z(x′))| is reported.
+  - A token's attribution is Σ over dimensions of (x − x′) · mean gradient.
+- **E12, attention:** rollout from the fusion [CLS] through the 2 joint layers (Abnar and Zuidema 2020): heads averaged, identity added, rows normalised, layers multiplied. Only the text positions are kept.
+- **E12, deletion test:**
+  - **Candidates:** text tokens other than [CLS] and [SEP].
+  - **Deletion:** the top k tokens (k = 1, 5, 10, 20) are masked out of attention. This is "replaced with padding".
+  - **Rankings:**
+    1. IG toward the model's decision: IG × (+1 if p ≥ the run's threshold, else −1). No label is used.
+    2. Attention rollout.
+    3. Random tokens: 3 seeded draws, averaged.
+  - **Measures:**
+    - comprehensiveness: the mean over rows of d · (z_full − z_deleted), with d the decision sign, in logit units;
+    - test AUC after deletion.
+  - **Criterion:** an attribution is faithful when its comprehensiveness CI (paired row bootstrap) lies above that of random deletion.
+  - **Also reported:** the share of |IG| on clinical vs radiology tokens, and the words with the largest mean IG in stroke and non-stroke rows. Words are merged sub-word pieces; [MASK] and the stream prefixes are excluded.
+- **E13, compact:**
+  - **Data:** pooled test rows of the 5 folds, seed 0, each model at its own validation threshold.
+  - **Models:** MM-Trans, Strokeformer, CatBoost, text only and CatBoost + TF-IDF SVD.
+  - **Case types:**
+    1. strokes missed by both tabular models and caught by MM-Trans;
+    2. text-only false alarms that MM-Trans does not raise;
+    3. strokes missed by all five models;
+    4. MM-Trans false positives with a Platt-recalibrated probability ≥ 0.5.
+  - **Aggregate table (paper):** per type, the count, text availability and age; for strokes also the subtype and code position.
+  - **Cases:** one per type from fold 0, the largest margin. Each shows:
+    - the model probabilities;
+    - the modality Shapley values of dropout MM-Trans (labelled as such);
+    - the top tabular SHAP;
+    - the top IG words;
+    - a short excerpt.
+
+    Cases go to `results/analysis/cases.md`, which is git-ignored. They need the user's approval before any public use.
+- **Figures:**
+  - Fig. 5: modality Shapley values, and mean |SHAP| of MM-Trans against both CatBoost models.
+  - Fig. 6: deletion curves.
+  - A robustness figure from `summary.json`: AUC by test-time text condition and on eICU, standard vs dropout. It is drawn by `run.py report`.
+  - E4 and E8 are rerun so that Figs. 3 and 4 use all 3 seeds. (Result: the rerun on 2026-12-17 wrote outputs identical to those of 2026-12-14, so they already used all 3 seeds.)
+  - **TRIPOD+AI:** `docs/tripod-ai-checklist.md` maps the 27 items to where the repository addresses them. It also lists what the manuscript and the authors still have to supply.
+
+**Step 7 results** (2026-12-17; `data/logs/phase_7.sh`, logs in `data/logs/step7/`).
+
+- **E10** (`results/tables/modality_shapley.md`; all 65,391 test rows, 3 seeds averaged). Mean logits and Shapley values for dropout MM-Trans:
+
+  | Rows | v(no text) | v(full) | φ clinical | φ radiology | share of \|φ\| on radiology |
+  |---|---|---|---|---|---|
+  | Strokes | −0.78 | +3.60 | +1.80 | +2.58 | 0.53 |
+  | Strokes with both streams | | | +2.00 | +3.02 | 0.57 |
+  | Non-strokes | −2.98 | −4.29 | −1.24 | −0.08 | 0.15 |
+
+  - **Text moves strokes most.** For strokes, the text adds 4.4 logits to the tabular-only prediction, and radiology carries a little more than half of it.
+  - **Clinical text clears non-strokes.** For non-strokes, the text lowers the logit by 1.3, almost all through the clinical text: 78% of them have no radiology report.
+  - **By subtype:** ICH and SAH get +2.2 to +2.3 from clinical text and +2.9 from radiology. Ischemic strokes get +1.2 and +2.2, and start from the lowest tabular-only logit (−1.06).
+  - **Other models:** cross-attention is nearly identical. Dropout CatBoost + TF-IDF SVD has the same pattern on a smaller logit scale: the radiology share for strokes is 0.59.
+  - **Check passed:**
+    - CatBoost: φ of an absent stream is exactly 0.
+    - Neural models: at most 0.037 logit, from the encoder's batch arithmetic.
+- **E11** (`results/tables/tabular_shap.md`; 1,000 fold-0 test rows).
+  - **MM-Trans ranks the tabular inputs like a neurological examination:**
+    - the three GCS components first;
+    - then maximum SBP, hypertension, maximum glucose and age.
+  - **The directions are clinical:**
+    - lower GCS raises the stroke logit (ρ −0.48 to −0.90);
+    - higher SBP raises it (+0.89), and so do age (+0.87) and hypertension (+0.81).
+  - **Ranking agreement** (Spearman ρ of mean |SHAP|, top-10 overlap):
+
+    | Pair | ρ | Top-10 overlap |
+    |---|---|---|
+    | MM-Trans vs CatBoost + TF-IDF SVD | 0.66 | 7/10 |
+    | MM-Trans vs tabular-only CatBoost | 0.40 | 6/10 |
+
+    The tabular-only model spreads its attribution over laboratory values and demographics: minimum haemoglobin, mean SBP, maximum PT, minimum heart rate, BMI and sex. A model that has the text concentrates on the neurological signs.
+  - **CatBoost + TF-IDF SVD puts 63% of its mean |SHAP| on the text columns.**
+- **E12** (`results/tables/text_attribution.md`; all 13,006 fold-0 test rows).
+  - **IG is complete:** the median relative completeness gap is 0.2%, the 95th percentile 3.2%. The rollout forward pass matches the model logit within 3e-5.
+  - **Deletion test:** IG is faithful, and attention rollout much less so.
+
+    | k | Comprehensiveness: IG | Rollout | Random | Test AUC after deletion: IG | Rollout | Random |
+    |---|---|---|---|---|---|---|
+    | 5 | +0.55 | +0.07 | 0.00 | 0.944 | 0.948 | 0.952 |
+    | 20 | +1.08 | +0.22 | 0.00 | 0.899 | 0.933 | 0.952 |
+
+    - Comprehensiveness is in logit units. The full-text AUC is 0.952.
+    - IG − random has its CI above 0 at every k. IG − rollout is +0.15 to +0.86, also with CIs above 0.
+  - **Stream shares:** with both streams present, radiology holds 63% of |IG| in stroke rows and 47% in non-stroke rows, consistent with E10.
+  - **Words toward stroke:**
+    - "hemorrhage", by far the largest;
+    - "stroke", "weakness", "hypodensity", "IPH", "droop", "SAH", "M1", "slurred", "infarct", "occlusion".
+  - **Words against stroke in non-stroke rows:**
+    - "RA" (room air), "fall", "fracture", "respiratory", "ERCP", "arrest";
+    - "subdural", "SDH" and "hematoma". These are bleeds the label excludes (I62), so the model has learned the label's boundary.
+  - **Caution:** word-level IG pools each word over all its contexts, including negations ("no hemorrhage"), so a word's value is not its meaning. The paper shows it as a summary, next to the deletion test that validates the attribution.
+- **E13** (`results/tables/error_analysis.md`; pooled test rows, seed 0).
+
+  | Type | n | Radiology report | Ischemic / ICH / SAH | Stroke code primary |
+  |---|---|---|---|---|
+  | All strokes | 5,503 | 84% | 45 / 42 / 13% | 69% |
+  | Caught by MM-Trans, missed by both tabular models | 1,444 (26% of strokes) | 93% | 37 / 45 / 18% | 76% |
+  | Missed by all five models | 898 (16% of strokes) | 40% | 73 / 19 / 8% | 10% |
+  | Text-only false alarms that MM-Trans does not raise | 181 | 88% | | |
+  | MM-Trans false positives, recalibrated p ≥ 0.5 | 648 | 86% | | |
+
+  - **The strokes every model misses are mostly secondary-code ischemic strokes without an early neuro-imaging report,** i.e. in-hospital strokes. This is the expected weakness (E8): the information is not in the first window, whatever the model.
+  - **Confident false positives mostly have a neuro-imaging report.**
+  - **Cases:** one per type from fold 0, in `results/analysis/cases.md` (git-ignored). They are not shown to anyone until the user approves; their excerpts must be checked for identifiers first.
+
+**Supplement material** (user request, 2026-12-17, while the paper template is prepared; protocol written before running). Code: `src/stroke_exp/supplement.py`; command `python src/run.py supplement --what predictors,flow,sets,sites,hyper`. CPU only, from the built cohorts and the saved runs. Nothing is trained.
+
+- **`predictors`: MIMIC-IV vs eICU** (TRIPOD+AI 20b, 20c). Raw cohort values, not the preprocessed ones.
+  - Characteristics: admissions, patients, stroke rate, subtype, code position, age, sex, neuro ICU, text availability, years.
+  - Every predictor:
+    - numeric features: median [IQR] and missing %;
+    - categorical features: % per level, and missing %.
+  - The standardised mean difference (SMD) eICU vs MIMIC-IV per numeric feature and per level. |SMD| > 0.1 is flagged as a shift.
+  - Output: `results/tables/predictors.md`.
+- **`flow`: flow diagram** (TRIPOD+AI 20a) from the cohort flow in each `build_report.json`, plus the analysis sets.
+  - Output: `results/figures/flow.png`.
+- **`sets`: participants and events per analysis** (TRIPOD+AI 21):
+  - each CV fold's training, validation and test rows and strokes;
+  - the temporal split;
+  - eICU.
+  - Output: `results/tables/analysis_sets.md`.
+- **`sites`: eICU heterogeneity across hospitals** (TRIPOD+AI 12d, 23b).
+  - Models: CatBoost, Strokeformer, dropout MM-Trans and dropout CatBoost + TF-IDF SVD. Each uses the averaged probability over its runs, as in Table 6.
+  - Hospitals: those with at least 20 strokes and 20 non-strokes (`config.SITE_MIN_CLASS`).
+  - Per hospital: AUC with the DeLong variance.
+  - Pooling: DerSimonian-Laird random effects on logit(AUC). Reported: pooled AUC with 95% CI, the 95% prediction interval (t with k − 2 degrees of freedom) and I².
+  - Paired view: per hospital, AUC(dropout MM-Trans) − AUC(CatBoost). Reported: its median, and the share of hospitals above 0.
+  - Also reported: the number of hospitals in the cohort and how many are included.
+  - Output: `results/tables/eicu_sites.md`, `results/figures/eicu_sites.png`.
+- **`hyper`: hyperparameters and compute.**
+  - The configuration in force (`config.py`).
+  - The grid point selected per fold for the classical models.
+  - The best epoch per run for the neural models.
+  - Training time per experiment: the sum of each run's `seconds`. Neural models ran on A30 GPUs shared with other jobs; classical models on the CPU.
+  - Output: `results/tables/hyperparameters.md`.
+
+**Supplement results** (2026-12-17; CPU, about 10 s):
+
+- **Shift between the cohorts.** 19 of 31 predictors have at least one |SMD| > 0.1 (eICU minus MIMIC-IV).
+  - The largest are:
+    - smoking history, 1.19: not recorded in eICU (spec 01);
+    - SpO2 min, −0.56;
+    - GCS eye, motor and verbal min, +0.44 to +0.54: eICU patients are less impaired;
+    - SBP and DBP max, +0.43 and +0.46;
+    - hemoglobin min, +0.32;
+    - the comorbidity flags, −0.26 to −0.33: coded less often in eICU.
+  - GCS and SBP are the features that MM-Trans relies on most (E11). This explains part of the eICU drop.
+  - eICU strokes: subtype unspecified for 32.5% of strokes (MIMIC-IV: 0%).
+- **eICU across hospitals.**
+  - Coverage: 83 of 207 hospitals qualify; together they hold 78% of admissions and 93% of strokes.
+  - Results by model:
+
+    | Model | Pooled hospital AUC (95% CI) | 95% prediction interval | I² |
+    |---|---|---|---|
+    | CatBoost | 0.801 (0.792-0.810) | 0.730-0.857 | 67% |
+    | Strokeformer | 0.794 | 0.727-0.848 | 63% |
+    | Dropout MM-Trans | 0.786 (0.777-0.794) | 0.725-0.836 | 59% |
+    | Dropout CatBoost + TF-IDF | 0.790 | 0.725-0.843 | 62% |
+
+  - Per hospital, dropout MM-Trans minus CatBoost: median −0.015 [IQR −0.025, −0.009]. Dropout MM-Trans is above CatBoost in 14 of 83 hospitals (17%).
+  - The whole-cohort ranking of Table 6 therefore holds hospital by hospital: without text, the tabular CatBoost stays the best model.
+  - Heterogeneity is moderate and similar for every model.
+- **Flow, analysis sets, hyperparameters:**
+  - Flow:
+    - MIMIC-IV: 85,242 admissions to 65,391 after the text rule removes 19,757;
+    - eICU: 166,355 stays to 155,986.
+  - Analysis sets:
+    - CV test folds: 13,006-13,215 admissions, about 1,100 strokes each;
+    - temporal test set: 11,734 admissions, 12.5% stroke.
+  - Compute: 168 hours of training in total, 161 of them neural on the GPU.
+
 ## 5. Paper outline (results to collect)
 
 | Item | Content | From |
@@ -636,7 +836,7 @@ If E3 changes the main method, the ablations apply to the new one.
 | Fig. 4 | subgroup forest plot | E8 |
 | Fig. 5 | modality attribution + tabular SHAP | E10 + E11 |
 | Fig. 6 | text attribution, faithfulness curve, cases | E12 + E13 |
-| Supplement | leakage audit, hyperparameters, TRIPOD+AI checklist, compute | sections 1, 3 |
+| Supplement | leakage audit (sections 1, 3); flow diagram, MIMIC-IV vs eICU predictors, analysis sets, eICU per hospital, hyperparameters and compute (`run.py supplement`); TRIPOD+AI checklist (`docs/tripod-ai-checklist.md`) | done |
 
 **Story gate** (after E1, E2 and E3):
 
